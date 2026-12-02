@@ -447,6 +447,15 @@
             markNeedsRedraw()
         }
 
+        /// The filter the preview is drawn through right now: its channel gain and adjustments. Safe from any
+        /// thread, so a taken photo can be given the same look.
+        nonisolated var currentFilter: PreviewFilter {
+            PreviewFilter(
+                gains: _channelGains.withLock { $0 },
+                adjustments: _adjustments.withLock { $0 }
+            )
+        }
+
         /// Set one tonal adjustment (clamped to `-1...1`) on the live preview and the histogram.
         func setAdjustment(
             _ adjustment: PhotoCaptureClient.PreviewAdjustment,
@@ -566,10 +575,7 @@
 
             let histogramVisible = _histogramVisible.withLock { $0 }
             let histogramConfig = _histogramConfig.withLock { $0 }
-            let filter = PreviewFilter(
-                gains: _channelGains.withLock { $0 },
-                adjustments: _adjustments.withLock { $0 }
-            )
+            let filter = currentFilter
 
             // Apply the preview filter once; the preview and the histogram both read its result,
             // so the filter transforms pixels in one place and the histogram just measures them.

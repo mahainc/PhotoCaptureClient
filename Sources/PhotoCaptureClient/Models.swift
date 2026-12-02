@@ -68,17 +68,22 @@ extension PhotoCaptureClient {
         /// How far the photo is turned clockwise, in degrees, so it comes out upright for how the phone
         /// was held: `90` held upright, `0` or `180` held sideways, `270` upside down.
         public var rotationAngle: CGFloat
+        /// Whether the preview's current look (`setPreviewAdjustment`, `setPreviewChannelGains`) is baked
+        /// into the photo. RAW photos are always kept as the sensor recorded them.
+        public var appliesPreviewLook: Bool
 
         public init(
             flashMode: FlashMode = .auto,
             qualityPrioritization: QualityPrioritization = .balanced,
             format: PhotoFormat = .heif,
-            rotationAngle: CGFloat = 90
+            rotationAngle: CGFloat = 90,
+            appliesPreviewLook: Bool = false
         ) {
             self.flashMode = flashMode
             self.qualityPrioritization = qualityPrioritization
             self.format = format
             self.rotationAngle = rotationAngle
+            self.appliesPreviewLook = appliesPreviewLook
         }
     }
 }

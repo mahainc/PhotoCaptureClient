@@ -27,18 +27,7 @@
             var uniforms = filter.uniforms
             uniforms.grainSeed = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: Self.grainSeedPeriod))
             encoder.setComputePipelineState(previewFilterPipeline)
-            encoder.setTexture(camera, index: 0)
-            encoder.setTexture(destination, index: 1)
-            encoder.setBytes(&uniforms, length: MemoryLayout<PreviewFilterUniforms>.stride, index: 0)
-            let tile = 16
-            encoder.dispatchThreadgroups(
-                MTLSize(
-                    width: (camera.width + tile - 1) / tile,
-                    height: (camera.height + tile - 1) / tile,
-                    depth: 1
-                ),
-                threadsPerThreadgroup: MTLSize(width: tile, height: tile, depth: 1)
-            )
+            encoder.encodePreviewFilter(uniforms, from: camera, to: destination)
             encoder.endEncoding()
             return destination
         }

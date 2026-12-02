@@ -22,6 +22,8 @@ actor PhotoCaptureClientActor {
     private var currentFlashMode: PhotoCaptureClient.FlashMode = .auto
     #if os(iOS)
         private var metalRenderer: MetalPreviewRenderer?
+        /// Bakes the preview's look into taken photos; `nil` without Metal.
+        private let photoLookRenderer = PhotoLookRenderer()
         private var cachedPreviewView: PhotoCaptureClient.PreviewView?
         private var currentVisualZoom: (factor: Float, anchorX: Float, anchorY: Float) = (1.0, 0.5, 0.5)
     #endif
@@ -105,10 +107,18 @@ actor PhotoCaptureClientActor {
         }
         logger("Capturing photo with flash: \(settings.flashMode)")
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let photo = try await withCheckedThrowingContinuation { continuation in
             delegate.photoContinuation = continuation
             delegate.capturePhoto(settings: settings)
         }
+        #if os(iOS)
+            if settings.appliesPreviewLook, let filter = metalRenderer?.currentFilter,
+                let lookRenderer = photoLookRenderer
+            {
+                return lookRenderer.applying(filter, to: photo)
+            }
+        #endif
+        return photo
     }
 
     // MARK: - Camera Control
