@@ -445,12 +445,14 @@ extension PhotoCaptureDelegate {
         }
 
         /// Lock white balance to a kelvin temperature (tint 0): convert to device gains, clamp each
-        /// channel into `1.0 ... maxWhiteBalanceGain`, and apply. Skipped when `.locked` is unsupported.
+        /// channel into `1.0 ... maxWhiteBalanceGain`, and apply. Skipped when the device cannot lock to
+        /// custom gains — a virtual multi-camera (used here for depth) cannot, and AVFoundation raises an
+        /// exception rather than an error if asked.
         func setWhiteBalanceKelvin(_ kelvin: Float) throws {
             guard let device = currentDevice else {
                 throw PhotoCaptureClient.Error.captureSessionNotRunning
             }
-            guard device.isWhiteBalanceModeSupported(.locked) else { return }
+            guard device.isLockingWhiteBalanceWithCustomDeviceGainsSupported else { return }
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
             let temperatureAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
