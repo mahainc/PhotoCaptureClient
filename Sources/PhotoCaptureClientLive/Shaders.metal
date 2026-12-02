@@ -76,27 +76,69 @@ struct PreviewFilterUniforms {
     float saturation;
     float highlights;
     float shadows;
+    float warmth;
+    float vignette;
+    float sharpness;
+    float grain;
+    float grainSeed;
     float _pad0;
     float _pad1;
-    float _pad2;
 };
 
 // Rec. 709 luma weights.
 constant float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
 // How far a full (±1) brightness, highlight or shadow adjustment moves a tone.
 constant float toneReach = 0.25;
+// How far a full (±1) warmth moves red up and blue down (or the reverse).
+constant float warmthReach = 0.1;
+// How much of the way to black (or white) a full vignette takes the very corners.
+constant float vignetteReach = 0.7;
+// Where, as a fraction of the centre-to-corner distance, the vignette starts and reaches full strength.
+constant float vignetteStart = 0.35;
+constant float vignetteEnd = 1.0;
+// How far a full grain moves a pixel either way.
+constant float grainReach = 0.12;
 
-// The preview filter: per-channel gain, then brightness, contrast, highlights / shadows on luma, and
-// saturation. Every adjustment at 0 (and gain at 1) returns the source pixel unchanged.
+// A repeatable pseudo-random value in 0...1 for a pixel and seed.
+float grainNoise(uint2 gid, float seed) {
+    return fract(sin(dot(float2(gid) + seed, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+// The four neighbours' average around `gid`, edges clamped, through the same channel gain.
+float3 neighbourAverage(texture2d<float, access::read> source, uint2 gid, float4 gain) {
+    uint2 last = uint2(source.get_width() - 1, source.get_height() - 1);
+    float3 sum = source.read(uint2(gid.x, max(gid.y, 1u) - 1)).rgb
+        + source.read(uint2(gid.x, min(gid.y + 1, last.y))).rgb
+        + source.read(uint2(max(gid.x, 1u) - 1, gid.y)).rgb
+        + source.read(uint2(min(gid.x + 1, last.x), gid.y)).rgb;
+    return sum * 0.25 * gain.rgb;
+}
+
+// How strongly the vignette reaches `gid`: 0 in the middle, 1 in the corners.
+float vignetteFalloff(uint2 gid, uint2 size) {
+    float2 fromCentre = (float2(gid) + 0.5) / float2(size) - 0.5;
+    return smoothstep(vignetteStart, vignetteEnd, length(fromCentre) / length(float2(0.5)));
+}
+
+// The preview filter: per-channel gain, sharpness, warmth, brightness, contrast, highlights / shadows on
+// luma, saturation, vignette and grain. Every adjustment at 0 (and gain at 1) returns the source pixel
+// unchanged.
 kernel void applyPreviewFilter(texture2d<float, access::read> source [[texture(0)]],
                                texture2d<float, access::write> destination [[texture(1)]],
                                constant PreviewFilterUniforms& filter [[buffer(0)]],
                                uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= source.get_width() || gid.y >= source.get_height()) {
+    uint2 size = uint2(source.get_width(), source.get_height());
+    if (gid.x >= size.x || gid.y >= size.y) {
         return;
     }
     float4 pixel = source.read(gid) * filter.gain;
-    float3 colour = pixel.rgb + filter.brightness * toneReach;
+    float3 colour = pixel.rgb;
+    if (filter.sharpness != 0.0) {
+        // Unsharp mask: push away from the neighbours to sharpen, toward them to soften.
+        colour += (colour - neighbourAverage(source, gid, filter.gain)) * filter.sharpness;
+    }
+    colour += float3(filter.warmth, 0.0, -filter.warmth) * warmthReach;
+    colour += filter.brightness * toneReach;
     colour = (colour - 0.5) * (1.0 + filter.contrast) + 0.5;
 
     float luma = dot(colour, lumaWeights);
@@ -106,6 +148,10 @@ kernel void applyPreviewFilter(texture2d<float, access::read> source [[texture(0
 
     float grey = dot(colour, lumaWeights);
     colour = mix(float3(grey), colour, 1.0 + filter.saturation);
+
+    float3 vignetteTarget = filter.vignette > 0.0 ? float3(0.0) : float3(1.0);
+    colour = mix(colour, vignetteTarget, abs(filter.vignette) * vignetteReach * vignetteFalloff(gid, size));
+    colour += (grainNoise(gid, filter.grainSeed) - 0.5) * max(filter.grain, 0.0) * grainReach;
     destination.write(float4(saturate(colour), pixel.a), gid);
 }
 

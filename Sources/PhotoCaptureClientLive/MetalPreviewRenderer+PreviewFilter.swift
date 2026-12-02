@@ -6,8 +6,12 @@
 
         // MARK: - Preview Filter
 
+        /// How often the grain seed repeats, in seconds — long enough that no repeat is visible, short
+        /// enough that the seed keeps full `Float` precision.
+        private static let grainSeedPeriod = 1000.0
+
         /// Returns the texture the preview and histogram should read: the camera texture passed
-        /// through the preview filter (channel gain + tonal adjustments). Neutral settings (or a missing
+        /// through the preview filter (channel gain + adjustments). Neutral settings (or a missing
         /// pipeline) return the camera texture unchanged, so the filter costs nothing when it is off.
         func filteredTexture(
             from camera: MTLTexture,
@@ -21,6 +25,7 @@
                 return camera
             }
             var uniforms = filter.uniforms
+            uniforms.grainSeed = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: Self.grainSeedPeriod))
             encoder.setComputePipelineState(previewFilterPipeline)
             encoder.setTexture(camera, index: 0)
             encoder.setTexture(destination, index: 1)

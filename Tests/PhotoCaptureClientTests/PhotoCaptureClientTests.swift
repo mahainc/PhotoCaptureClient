@@ -188,10 +188,10 @@ final class PhotoCaptureClientTests: XCTestCase {
         }
     }
 
-    func testPreviewAdjustmentsCoverTheFiveToneControls() {
+    func testPreviewAdjustmentsCoverTheToneAndLookControls() {
         XCTAssertEqual(
             Set(PhotoCaptureClient.PreviewAdjustment.allCases),
-            [.brightness, .contrast, .saturation, .highlights, .shadows]
+            [.brightness, .contrast, .saturation, .highlights, .shadows, .warmth, .vignette, .sharpness, .grain]
         )
     }
 
