@@ -68,10 +68,14 @@ public struct PhotoCaptureClient: Sendable {
         PhotoCaptureClient.defaultExposureBiasRange
     }
 
-    /// Lock white balance to a colour temperature in kelvin (tint held at 0), converting it to
+    /// Lock white balance to a colour temperature in kelvin, keeping the current tint, converting it to
     /// device gains and clamping them to `maxWhiteBalanceGain`. No-op when the device does not
     /// support a locked white-balance mode.
     public var setWhiteBalanceKelvin: @Sendable (_ kelvin: Float) async throws -> Void
+
+    /// Lock white balance to a green–magenta tint (about `-150...150`; negative is greener), keeping the
+    /// current temperature. No-op when the device does not support a locked white-balance mode.
+    public var setWhiteBalanceTint: @Sendable (_ tint: Float) async throws -> Void
 
     /// The active device's usable zoom range (`minAvailableVideoZoomFactor ... maxAvailableVideoZoomFactor`),
     /// capped at `10.0`. Falls back to `1.0...5.0` when no device is active yet.
@@ -102,8 +106,27 @@ public struct PhotoCaptureClient: Sendable {
     /// Return exposure to continuous automatic exposure, undoing `setISO` / `setShutterDuration`.
     public var setAutoExposure: @Sendable () async throws -> Void
 
-    /// Return white balance to continuous automatic, undoing `setWhiteBalanceKelvin`.
+    /// Return white balance to continuous automatic, undoing `setWhiteBalanceKelvin` / `setWhiteBalanceTint`.
     public var setAutoWhiteBalance: @Sendable () async throws -> Void
+
+    /// Hold the automatic exposure where it is (`true`) or let it run again (`false`). Exposure set by
+    /// hand with `setISO` / `setShutterDuration` is left as it is.
+    public var setExposureLocked: @Sendable (_ isLocked: Bool) async throws -> Void
+
+    // MARK: - Manual Focus / Frame Rate
+
+    /// Hold the lens at a position in `0...1` (`0` closest, `1` farthest). Turns autofocus off until
+    /// `setAutoFocus` is called. No-op on a device without manual focus.
+    public var setLensPosition: @Sendable (_ position: Float) async throws -> Void
+
+    /// Return focus to continuous autofocus, undoing `setLensPosition` / `setFocusLocked`.
+    public var setAutoFocus: @Sendable () async throws -> Void
+
+    /// Hold focus where it is (`true`) or return it to continuous autofocus (`false`).
+    public var setFocusLocked: @Sendable (_ isLocked: Bool) async throws -> Void
+
+    /// Run the camera at a frame rate (24, 30, 60…). No-op when the active format cannot run at it.
+    public var setFrameRate: @Sendable (_ framesPerSecond: Int) async throws -> Void
 
     // MARK: - Authorization
 

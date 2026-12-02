@@ -131,6 +131,7 @@ actor PhotoCaptureClientActor {
     }
 
     func setLens(_ lens: PhotoCaptureClient.Lens) async throws {
+        guard lens != delegate.lens else { return }
         logger("Setting lens to \(lens)")
         delegate.lens = lens
         guard delegate.isRunning else { return }
@@ -232,6 +233,11 @@ actor PhotoCaptureClientActor {
             try delegate.setWhiteBalanceKelvin(kelvin)
         }
 
+        func setWhiteBalanceTint(_ tint: Float) async throws {
+            logger("Setting white balance tint to \(tint)")
+            try delegate.setWhiteBalanceTint(tint)
+        }
+
         func zoomFactorRange() async -> ClosedRange<CGFloat> {
             delegate.zoomFactorRange()
         }
@@ -269,6 +275,33 @@ actor PhotoCaptureClientActor {
         func setAutoWhiteBalance() async throws {
             logger("Returning white balance to auto")
             try delegate.setAutoWhiteBalance()
+        }
+
+        func setExposureLocked(_ isLocked: Bool) async throws {
+            logger("Setting exposure lock to \(isLocked)")
+            try delegate.setExposureLocked(isLocked)
+        }
+
+        // MARK: - Manual Focus / Frame Rate
+
+        func setLensPosition(_ position: Float) async throws {
+            logger("Setting lens position to \(position)")
+            try delegate.setLensPosition(position)
+        }
+
+        func setAutoFocus() async throws {
+            logger("Returning focus to auto")
+            try delegate.setAutoFocus()
+        }
+
+        func setFocusLocked(_ isLocked: Bool) async throws {
+            logger("Setting focus lock to \(isLocked)")
+            try delegate.setFocusLocked(isLocked)
+        }
+
+        func setFrameRate(_ framesPerSecond: Int) async throws {
+            logger("Setting frame rate to \(framesPerSecond) fps")
+            try delegate.setFrameRate(framesPerSecond)
         }
     #endif
 

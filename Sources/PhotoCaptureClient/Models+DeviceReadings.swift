@@ -29,17 +29,37 @@ extension PhotoCaptureClient {
             }
         }
 
-        /// The colour temperature the camera treats as neutral.
+        /// The colour the camera treats as neutral.
         public struct WhiteBalance: Sendable, Equatable {
             public var kelvin: Float
-            /// Whether the temperature was locked by hand rather than tracked automatically.
+            /// The green–magenta shift on top of the temperature: negative is greener, positive more magenta.
+            public var tint: Float
+            /// Whether the white balance was locked by hand rather than tracked automatically.
             public var isManual: Bool
 
             public init(
                 kelvin: Float,
+                tint: Float,
                 isManual: Bool
             ) {
                 self.kelvin = kelvin
+                self.tint = tint
+                self.isManual = isManual
+            }
+        }
+
+        /// Where the lens is focused.
+        public struct Focus: Sendable, Equatable {
+            /// The lens position in `0...1`: `0` is the closest focus, `1` the farthest.
+            public var lensPosition: Float
+            /// Whether the lens is held where it was put rather than focusing automatically.
+            public var isManual: Bool
+
+            public init(
+                lensPosition: Float,
+                isManual: Bool
+            ) {
+                self.lensPosition = lensPosition
                 self.isManual = isManual
             }
         }
@@ -51,29 +71,36 @@ extension PhotoCaptureClient {
             public var zoomFactor: Double
             /// The rear LED's level in `0...1`; `0` when it is off or absent.
             public var torchLevel: Float
+            /// The active format's horizontal field of view at 1x zoom, in degrees.
+            public var fieldOfView: Float
 
             public init(
                 aperture: Float,
                 zoomFactor: Double,
-                torchLevel: Float
+                torchLevel: Float,
+                fieldOfView: Float
             ) {
                 self.aperture = aperture
                 self.zoomFactor = zoomFactor
                 self.torchLevel = torchLevel
+                self.fieldOfView = fieldOfView
             }
         }
 
         public var exposure: Exposure
         public var whiteBalance: WhiteBalance
+        public var focus: Focus
         public var optics: Optics
 
         public init(
             exposure: Exposure,
             whiteBalance: WhiteBalance,
+            focus: Focus,
             optics: Optics
         ) {
             self.exposure = exposure
             self.whiteBalance = whiteBalance
+            self.focus = focus
             self.optics = optics
         }
     }

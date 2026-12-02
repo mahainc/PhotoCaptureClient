@@ -61,6 +61,9 @@
                 watch(device, \.exposureMode),
                 watch(device, \.deviceWhiteBalanceGains),
                 watch(device, \.whiteBalanceMode),
+                watch(device, \.lensPosition),
+                watch(device, \.focusMode),
+                watch(device, \.activeFormat),
                 watch(device, \.lensAperture),
                 watch(device, \.videoZoomFactor),
                 watch(device, \.torchLevel),
@@ -99,21 +102,9 @@
             }
         }
 
-        /// The device's current white-balance gains held inside `1...maxWhiteBalanceGain`. A device that is
-        /// still starting up can report gains outside it, and `temperatureAndTintValues(for:)` raises an
-        /// exception rather than an error for those.
-        private static func validGains(of device: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
-            let gains = device.deviceWhiteBalanceGains
-            let valid = 1...max(device.maxWhiteBalanceGain, 1)
-            return AVCaptureDevice.WhiteBalanceGains(
-                redGain: gains.redGain.clamped(to: valid),
-                greenGain: gains.greenGain.clamped(to: valid),
-                blueGain: gains.blueGain.clamped(to: valid)
-            )
-        }
-
         private static func readings(of device: AVCaptureDevice) -> PhotoCaptureClient.DeviceReadings {
-            PhotoCaptureClient.DeviceReadings(
+            let whiteBalance = device.temperatureAndTintValues(for: device.validWhiteBalanceGains)
+            return PhotoCaptureClient.DeviceReadings(
                 exposure: .init(
                     iso: device.iso,
                     duration: device.exposureDuration.seconds,
@@ -121,14 +112,39 @@
                     isManual: device.exposureMode == .custom
                 ),
                 whiteBalance: .init(
-                    kelvin: device.temperatureAndTintValues(for: Self.validGains(of: device)).temperature,
+                    kelvin: whiteBalance.temperature,
+                    tint: whiteBalance.tint,
                     isManual: device.whiteBalanceMode == .locked
+                ),
+                focus: .init(
+                    lensPosition: device.lensPosition,
+                    isManual: device.focusMode == .locked
                 ),
                 optics: .init(
                     aperture: device.lensAperture,
                     zoomFactor: Double(device.videoZoomFactor),
-                    torchLevel: device.hasTorch ? device.torchLevel : 0
+                    torchLevel: device.hasTorch ? device.torchLevel : 0,
+                    fieldOfView: device.activeFormat.videoFieldOfView
                 )
+            )
+        }
+    }
+
+    extension AVCaptureDevice {
+        /// The device's current white-balance gains held inside `1...maxWhiteBalanceGain`. A device that is
+        /// still starting up can report gains outside it, and `temperatureAndTintValues(for:)` raises an
+        /// exception rather than an error for those.
+        var validWhiteBalanceGains: WhiteBalanceGains {
+            clampedGains(deviceWhiteBalanceGains)
+        }
+
+        /// `gains` with each channel held inside `1...maxWhiteBalanceGain`, the range the device accepts.
+        func clampedGains(_ gains: WhiteBalanceGains) -> WhiteBalanceGains {
+            let valid = 1...max(maxWhiteBalanceGain, 1)
+            return WhiteBalanceGains(
+                redGain: gains.redGain.clamped(to: valid),
+                greenGain: gains.greenGain.clamped(to: valid),
+                blueGain: gains.blueGain.clamped(to: valid)
             )
         }
     }

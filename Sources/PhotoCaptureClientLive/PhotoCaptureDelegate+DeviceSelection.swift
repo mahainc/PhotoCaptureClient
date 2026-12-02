@@ -49,6 +49,10 @@ extension PhotoCaptureDelegate {
                 return [.builtInLiDARDepthCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
             case .wide:
                 return [.builtInWideAngleCamera]
+            case .ultraWide:
+                return [.builtInUltraWideCamera, .builtInWideAngleCamera]
+            case .telephoto:
+                return [.builtInTelephotoCamera, .builtInWideAngleCamera]
         }
     }
 
@@ -454,27 +458,32 @@ extension PhotoCaptureDelegate {
             return device.minExposureTargetBias...device.maxExposureTargetBias
         }
 
-        /// Lock white balance to a kelvin temperature (tint 0): convert to device gains, clamp each
-        /// channel into `1.0 ... maxWhiteBalanceGain`, and apply. Skipped when the device cannot lock to
-        /// custom gains — a virtual multi-camera (used here for depth) cannot, and AVFoundation raises an
-        /// exception rather than an error if asked.
+        /// Lock white balance to a kelvin temperature, keeping the current tint.
         func setWhiteBalanceKelvin(_ kelvin: Float) throws {
+            try lockWhiteBalance { $0.temperature = kelvin }
+        }
+
+        /// Lock white balance to a green–magenta tint, keeping the current temperature.
+        func setWhiteBalanceTint(_ tint: Float) throws {
+            try lockWhiteBalance { $0.tint = tint }
+        }
+
+        /// Lock white balance to the current temperature and tint as changed by `change`: convert them to
+        /// device gains, hold each channel inside `1.0 ... maxWhiteBalanceGain`, and apply. Skipped when
+        /// the device cannot lock to custom gains — a virtual multi-camera (used here for depth) cannot,
+        /// and AVFoundation raises an exception rather than an error if asked.
+        private func lockWhiteBalance(
+            _ change: (inout AVCaptureDevice.WhiteBalanceTemperatureAndTintValues) -> Void
+        ) throws {
             guard let device = currentDevice else {
                 throw PhotoCaptureClient.Error.captureSessionNotRunning
             }
             guard device.isLockingWhiteBalanceWithCustomDeviceGainsSupported else { return }
+            var values = device.temperatureAndTintValues(for: device.validWhiteBalanceGains)
+            change(&values)
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            let temperatureAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
-                temperature: kelvin,
-                tint: 0
-            )
-            var gains = device.deviceWhiteBalanceGains(for: temperatureAndTint)
-            let maxGain = device.maxWhiteBalanceGain
-            gains.redGain = min(max(gains.redGain, 1.0), maxGain)
-            gains.greenGain = min(max(gains.greenGain, 1.0), maxGain)
-            gains.blueGain = min(max(gains.blueGain, 1.0), maxGain)
-            device.setWhiteBalanceModeLocked(with: gains)
+            device.setWhiteBalanceModeLocked(with: device.clampedGains(device.deviceWhiteBalanceGains(for: values)))
         }
 
         /// The active device's usable zoom range capped at 10x, or a `1.0...5.0` fallback when no device

@@ -110,19 +110,12 @@ final class PhotoCaptureClientTests: XCTestCase {
         } operation: {
             @Dependency(\.photoCapture) var client
 
-            let setters: [() async throws -> Void] = [
+            let setters: [@Sendable () async throws -> Void] = [
                 { try await client.setExposureBias(1.0) },
                 { try await client.setWhiteBalanceKelvin(6500) },
                 { try await client.setTorchLevel(1.0) },
             ]
-            for setter in setters {
-                do {
-                    try await setter()
-                    XCTFail("Expected error")
-                } catch {
-                    XCTAssertTrue(error is PhotoCaptureClient.Error)
-                }
-            }
+            await Self.assertEachThrows(setters)
 
             // Range queries never throw, even on the failing client.
             let exposureRange = await client.exposureBiasRange()
@@ -158,17 +151,40 @@ final class PhotoCaptureClientTests: XCTestCase {
                 { try await client.setAutoWhiteBalance() },
                 { try await client.setLens(.wide) },
             ]
-            for setter in setters {
-                do {
-                    try await setter()
-                    XCTFail("Expected error")
-                } catch {
-                    XCTAssertTrue(error is PhotoCaptureClient.Error)
-                }
-            }
+            await Self.assertEachThrows(setters)
 
             let limits = await client.exposureLimits()
             XCTAssertEqual(limits, .fallback)
+        }
+    }
+
+    func testFailingFocusTintLocksAndFrameRateThrow() async {
+        await withDependencies {
+            $0.photoCapture = .failing
+        } operation: {
+            @Dependency(\.photoCapture) var client
+
+            let setters: [@Sendable () async throws -> Void] = [
+                { try await client.setWhiteBalanceTint(10) },
+                { try await client.setLensPosition(0.5) },
+                { try await client.setAutoFocus() },
+                { try await client.setFocusLocked(true) },
+                { try await client.setExposureLocked(true) },
+                { try await client.setFrameRate(60) },
+            ]
+            await Self.assertEachThrows(setters)
+        }
+    }
+
+    /// Fails unless every setter throws a `PhotoCaptureClient.Error`.
+    private static func assertEachThrows(_ setters: [@Sendable () async throws -> Void]) async {
+        for setter in setters {
+            do {
+                try await setter()
+                XCTFail("Expected error")
+            } catch {
+                XCTAssertTrue(error is PhotoCaptureClient.Error)
+            }
         }
     }
 

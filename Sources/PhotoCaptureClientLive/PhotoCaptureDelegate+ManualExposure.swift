@@ -58,7 +58,65 @@
             device.unlockForConfiguration()
         }
 
+        // MARK: - Focus, Locks and Frame Rate
+
+        /// Hold the lens at `position` in `0...1` (`0` closest, `1` farthest), turning autofocus off until
+        /// `setAutoFocus` is called. A no-op on a device without manual focus.
+        func setLensPosition(_ position: Float) throws {
+            let device = try activeDevice()
+            guard device.isLockingFocusWithCustomLensPositionSupported else { return }
+            try device.lockForConfiguration()
+            device.setFocusModeLocked(lensPosition: min(max(position, 0), 1))
+            device.unlockForConfiguration()
+        }
+
+        /// Return focus to continuous autofocus. A no-op on a device that does not support it.
+        func setAutoFocus() throws {
+            try setFocusMode(.continuousAutoFocus)
+        }
+
+        /// Hold focus where it is now, or return it to continuous autofocus.
+        func setFocusLocked(_ isLocked: Bool) throws {
+            try setFocusMode(isLocked ? .locked : .continuousAutoFocus)
+        }
+
+        /// Hold the automatic exposure where it is now, or let it run again. Exposure set by hand (custom
+        /// ISO or shutter) is left as it is either way.
+        func setExposureLocked(_ isLocked: Bool) throws {
+            let device = try activeDevice()
+            guard device.exposureMode != .custom else { return }
+            let mode: AVCaptureDevice.ExposureMode = isLocked ? .locked : .continuousAutoExposure
+            guard device.isExposureModeSupported(mode) else { return }
+            try device.lockForConfiguration()
+            device.exposureMode = mode
+            device.unlockForConfiguration()
+        }
+
+        /// Run the camera at `framesPerSecond`. A no-op when the active format cannot run at that rate.
+        func setFrameRate(_ framesPerSecond: Int) throws {
+            let device = try activeDevice()
+            let rate = Double(framesPerSecond)
+            let isSupported = device.activeFormat.videoSupportedFrameRateRanges.contains {
+                $0.minFrameRate <= rate && rate <= $0.maxFrameRate
+            }
+            guard isSupported else { return }
+            let frameDuration = CMTime(value: 1, timescale: CMTimeScale(framesPerSecond))
+            try device.lockForConfiguration()
+            device.activeVideoMinFrameDuration = frameDuration
+            device.activeVideoMaxFrameDuration = frameDuration
+            device.unlockForConfiguration()
+        }
+
         // MARK: - Private
+
+        /// Switch the focus mode; a no-op on a device that does not support `mode`.
+        private func setFocusMode(_ mode: AVCaptureDevice.FocusMode) throws {
+            let device = try activeDevice()
+            guard device.isFocusModeSupported(mode) else { return }
+            try device.lockForConfiguration()
+            device.focusMode = mode
+            device.unlockForConfiguration()
+        }
 
         private func activeDevice() throws -> AVCaptureDevice {
             guard let currentDevice else { throw PhotoCaptureClient.Error.captureSessionNotRunning }

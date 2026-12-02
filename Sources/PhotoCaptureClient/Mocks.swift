@@ -54,6 +54,7 @@ extension PhotoCaptureClient {
         setExposureBias: { _ in },
         exposureBiasRange: { PhotoCaptureClient.defaultExposureBiasRange },
         setWhiteBalanceKelvin: { _ in },
+        setWhiteBalanceTint: { _ in },
         zoomFactorRange: { 1.0...5.0 },
         setTorchLevel: { _ in },
         readings: { AsyncStream { _ in } },
@@ -62,6 +63,11 @@ extension PhotoCaptureClient {
         exposureLimits: { .fallback },
         setAutoExposure: {},
         setAutoWhiteBalance: {},
+        setExposureLocked: { _ in },
+        setLensPosition: { _ in },
+        setAutoFocus: {},
+        setFocusLocked: { _ in },
+        setFrameRate: { _ in },
         requestAuthorization: { .authorized },
         authorizationStatus: { .authorized },
         events: { AsyncStream { _ in } },
@@ -106,6 +112,7 @@ extension PhotoCaptureClient {
         setExposureBias: { _ in },
         exposureBiasRange: { PhotoCaptureClient.defaultExposureBiasRange },
         setWhiteBalanceKelvin: { _ in },
+        setWhiteBalanceTint: { _ in },
         zoomFactorRange: { 1.0...5.0 },
         setTorchLevel: { _ in },
         readings: { AsyncStream { $0.yield(.sample) } },
@@ -114,6 +121,11 @@ extension PhotoCaptureClient {
         exposureLimits: { .fallback },
         setAutoExposure: {},
         setAutoWhiteBalance: {},
+        setExposureLocked: { _ in },
+        setLensPosition: { _ in },
+        setAutoFocus: {},
+        setFocusLocked: { _ in },
+        setFrameRate: { _ in },
         requestAuthorization: { .authorized },
         authorizationStatus: { .authorized },
         events: {
@@ -167,6 +179,7 @@ extension PhotoCaptureClient {
         setWhiteBalanceKelvin: { _ in
             throw PhotoCaptureClient.Error.captureSessionNotRunning
         },
+        setWhiteBalanceTint: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
         zoomFactorRange: { 1.0...5.0 },
         setTorchLevel: { _ in
             throw PhotoCaptureClient.Error.captureSessionNotRunning
@@ -177,6 +190,11 @@ extension PhotoCaptureClient {
         exposureLimits: { .fallback },
         setAutoExposure: { throw PhotoCaptureClient.Error.captureSessionNotRunning },
         setAutoWhiteBalance: { throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setExposureLocked: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setLensPosition: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setAutoFocus: { throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setFocusLocked: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setFrameRate: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
         requestAuthorization: { .denied },
         authorizationStatus: { .denied },
         events: {
@@ -210,7 +228,8 @@ extension PhotoCaptureClient.DeviceReadings {
     /// A plausible daylight reading from a wide camera, for previews and the happy mock.
     public static let sample = Self(
         exposure: .init(iso: 100, duration: 1.0 / 120, bias: 0, isManual: false),
-        whiteBalance: .init(kelvin: 5200, isManual: false),
-        optics: .init(aperture: 1.8, zoomFactor: 1, torchLevel: 0)
+        whiteBalance: .init(kelvin: 5200, tint: 0, isManual: false),
+        focus: .init(lensPosition: 0.5, isManual: false),
+        optics: .init(aperture: 1.8, zoomFactor: 1, torchLevel: 0, fieldOfView: 69.4)
     )
 }

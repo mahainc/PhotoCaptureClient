@@ -11,5 +11,9 @@ extension PhotoCaptureClient {
         /// The main wide-angle camera on its own: no depth, but every manual control (ISO, shutter,
         /// white balance) works.
         case wide
+        /// The ultra-wide camera, about 0.5x; the main camera stands in on a device without one.
+        case ultraWide
+        /// The telephoto camera, 2x or more; the main camera stands in on a device without one.
+        case telephoto
     }
 }

@@ -42,6 +42,9 @@ extension PhotoCaptureClient: DependencyKey {
             setWhiteBalanceKelvin: { kelvin in
                 try await actor.setWhiteBalanceKelvin(kelvin)
             },
+            setWhiteBalanceTint: { tint in
+                try await actor.setWhiteBalanceTint(tint)
+            },
             zoomFactorRange: {
                 await actor.zoomFactorRange()
             },
@@ -65,6 +68,21 @@ extension PhotoCaptureClient: DependencyKey {
             },
             setAutoWhiteBalance: {
                 try await actor.setAutoWhiteBalance()
+            },
+            setExposureLocked: { isLocked in
+                try await actor.setExposureLocked(isLocked)
+            },
+            setLensPosition: { position in
+                try await actor.setLensPosition(position)
+            },
+            setAutoFocus: {
+                try await actor.setAutoFocus()
+            },
+            setFocusLocked: { isLocked in
+                try await actor.setFocusLocked(isLocked)
+            },
+            setFrameRate: { framesPerSecond in
+                try await actor.setFrameRate(framesPerSecond)
             },
             requestAuthorization: {
                 await actor.requestAuthorization()
