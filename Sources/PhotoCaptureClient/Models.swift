@@ -63,14 +63,37 @@ extension PhotoCaptureClient {
     public struct PhotoSettings: Sendable, Equatable {
         public var flashMode: FlashMode
         public var qualityPrioritization: QualityPrioritization
+        /// The file type the photo is delivered in; one the camera cannot produce falls back to its default.
+        public var format: PhotoFormat
+        /// How far the photo is turned clockwise, in degrees, so it comes out upright for how the phone
+        /// was held: `90` held upright, `0` or `180` held sideways, `270` upside down.
+        public var rotationAngle: CGFloat
 
         public init(
             flashMode: FlashMode = .auto,
-            qualityPrioritization: QualityPrioritization = .balanced
+            qualityPrioritization: QualityPrioritization = .balanced,
+            format: PhotoFormat = .heif,
+            rotationAngle: CGFloat = 90
         ) {
             self.flashMode = flashMode
             self.qualityPrioritization = qualityPrioritization
+            self.format = format
+            self.rotationAngle = rotationAngle
         }
+    }
+}
+
+// MARK: - PhotoFormat
+
+extension PhotoCaptureClient {
+    /// The file type a photo is delivered in. Closed on purpose: each case is a capture pipeline.
+    public enum PhotoFormat: Sendable, Equatable {
+        /// HEIF (HEVC): small files, full quality.
+        case heif
+        /// JPEG: larger, opens everywhere.
+        case jpeg
+        /// The sensor's raw data as DNG: largest, the most room to edit.
+        case raw
     }
 }
 

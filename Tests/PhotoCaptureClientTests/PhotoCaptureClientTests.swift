@@ -195,6 +195,12 @@ final class PhotoCaptureClientTests: XCTestCase {
         )
     }
 
+    func testPhotoSettingsDefaultToAnUprightHEIF() {
+        let settings = PhotoCaptureClient.PhotoSettings()
+        XCTAssertEqual(settings.format, .heif)
+        XCTAssertEqual(settings.rotationAngle, 90)
+    }
+
     func testFallbackExposureLimitsAreOrdered() {
         let limits = PhotoCaptureClient.ExposureLimits.fallback
         XCTAssertLessThan(limits.iso.lowerBound, limits.iso.upperBound)

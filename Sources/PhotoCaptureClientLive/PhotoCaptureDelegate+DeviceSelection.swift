@@ -372,10 +372,45 @@ extension PhotoCaptureDelegate {
     }
 
     func capturePhoto(settings: PhotoCaptureClient.PhotoSettings) {
-        let avSettings = AVCapturePhotoSettings()
-        avSettings.flashMode = settings.flashMode.avFlashMode
-        avSettings.photoQualityPrioritization = settings.qualityPrioritization.avQualityPrioritization
-        photoOutput?.capturePhoto(with: avSettings, delegate: self)
+        guard let photoOutput else { return }
+        let avSettings = Self.photoSettings(for: settings.format, on: photoOutput)
+        let flashMode = settings.flashMode.avFlashMode
+        // Asking for a flash mode or quality the output does not offer raises an exception.
+        if photoOutput.supportedFlashModes.contains(flashMode) {
+            avSettings.flashMode = flashMode
+        }
+        if avSettings.rawPhotoPixelFormatType == 0 {
+            let quality = settings.qualityPrioritization.avQualityPrioritization
+            let ceiling = photoOutput.maxPhotoQualityPrioritization
+            avSettings.photoQualityPrioritization = quality.rawValue <= ceiling.rawValue ? quality : ceiling
+        }
+        if let connection = photoOutput.connection(with: .video),
+            connection.isVideoRotationAngleSupported(settings.rotationAngle)
+        {
+            connection.videoRotationAngle = settings.rotationAngle
+        }
+        photoOutput.capturePhoto(with: avSettings, delegate: self)
+    }
+
+    /// Capture settings that deliver `format`, or the output's default when it cannot: HEIF without an
+    /// HEVC encoder, RAW on a camera without a Bayer raw format.
+    private static func photoSettings(
+        for format: PhotoCaptureClient.PhotoFormat,
+        on output: AVCapturePhotoOutput
+    ) -> AVCapturePhotoSettings {
+        switch format {
+            case .heif where output.availablePhotoCodecTypes.contains(.hevc):
+                return AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+            case .jpeg where output.availablePhotoCodecTypes.contains(.jpeg):
+                return AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            case .raw:
+                let bayer = output.availableRawPhotoPixelFormatTypes.first {
+                    AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
+                }
+                return bayer.map { AVCapturePhotoSettings(rawPixelFormatType: $0) } ?? AVCapturePhotoSettings()
+            default:
+                return AVCapturePhotoSettings()
+        }
     }
 
     func focus(at point: CGPoint) throws {
