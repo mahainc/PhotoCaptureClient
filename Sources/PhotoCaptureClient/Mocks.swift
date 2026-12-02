@@ -46,6 +46,7 @@ extension PhotoCaptureClient {
         stopSession: {},
         capturePhoto: { _ in Photo() },
         switchCamera: { _ in },
+        setLens: { _ in },
         setFlashMode: { _ in },
         focus: { _ in },
         setZoomFactor: { _ in },
@@ -97,6 +98,7 @@ extension PhotoCaptureClient {
         switchCamera: { _ in
             try await Task.sleep(nanoseconds: MockConstants.mediumDelayNanoseconds)
         },
+        setLens: { _ in },
         setFlashMode: { _ in },
         focus: { _ in },
         setZoomFactor: { _ in },
@@ -149,6 +151,7 @@ extension PhotoCaptureClient {
         switchCamera: { position in
             throw PhotoCaptureClient.Error.captureDeviceNotFound(position)
         },
+        setLens: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
         setFlashMode: { _ in },
         focus: { _ in
             throw PhotoCaptureClient.Error.focusModeNotSupported

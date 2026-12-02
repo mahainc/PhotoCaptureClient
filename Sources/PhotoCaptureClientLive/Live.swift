@@ -18,6 +18,9 @@ extension PhotoCaptureClient: DependencyKey {
             switchCamera: { position in
                 try await actor.switchCamera(to: position)
             },
+            setLens: { lens in
+                try await actor.setLens(lens)
+            },
             setFlashMode: { mode in
                 await actor.setFlashMode(mode)
             },

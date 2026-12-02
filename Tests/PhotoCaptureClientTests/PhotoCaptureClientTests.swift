@@ -156,6 +156,7 @@ final class PhotoCaptureClientTests: XCTestCase {
                 { try await client.setShutterDuration(1.0 / 60) },
                 { try await client.setAutoExposure() },
                 { try await client.setAutoWhiteBalance() },
+                { try await client.setLens(.wide) },
             ]
             for setter in setters {
                 do {

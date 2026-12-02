@@ -14,20 +14,14 @@ import os
 // MARK: - Device & Depth Selection
 
 extension PhotoCaptureDelegate {
-    /// Discover the best capture device for a position, preferring depth-capable virtual devices
-    /// (LiDAR / dual / TrueDepth) over the plain wide-angle camera.
-    static func bestDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        #if os(iOS)
-            let preferred: [AVCaptureDevice.DeviceType] =
-                position == .front
-                ? [.builtInTrueDepthCamera, .builtInWideAngleCamera]
-                : [
-                    .builtInLiDARDepthCamera,
-                    .builtInDualWideCamera,
-                    .builtInDualCamera,
-                    .builtInWideAngleCamera,
-                ]
-        #endif
+    /// Discover the best capture device for a position and lens. `.automatic` prefers depth-capable
+    /// virtual devices (LiDAR / dual / TrueDepth) over the plain wide-angle camera; `.wide` asks for the
+    /// wide-angle camera alone. The front camera ignores the lens.
+    static func bestDevice(
+        position: AVCaptureDevice.Position,
+        lens: PhotoCaptureClient.Lens
+    ) -> AVCaptureDevice? {
+        let preferred = deviceTypes(position: position, lens: lens)
         let discovery = AVCaptureDevice.DiscoverySession(
             deviceTypes: preferred,
             mediaType: .video,
@@ -40,6 +34,22 @@ extension PhotoCaptureDelegate {
         }
         return discovery.devices.first
             ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+    }
+
+    /// The device types to look for, most preferred first.
+    private static func deviceTypes(
+        position: AVCaptureDevice.Position,
+        lens: PhotoCaptureClient.Lens
+    ) -> [AVCaptureDevice.DeviceType] {
+        if position == .front {
+            return [.builtInTrueDepthCamera, .builtInWideAngleCamera]
+        }
+        switch lens {
+            case .automatic:
+                return [.builtInLiDARDepthCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+            case .wide:
+                return [.builtInWideAngleCamera]
+        }
     }
 
     /// Every device format that supports depth, each paired with its preferred depth
@@ -325,7 +335,7 @@ extension PhotoCaptureDelegate {
         }
 
         let avPosition: AVCaptureDevice.Position = position == .front ? .front : .back
-        guard let newDevice = Self.bestDevice(position: avPosition) else {
+        guard let newDevice = Self.bestDevice(position: avPosition, lens: lens) else {
             throw PhotoCaptureClient.Error.captureDeviceNotFound(position)
         }
 

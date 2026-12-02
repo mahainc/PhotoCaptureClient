@@ -107,6 +107,8 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
         }
     }
     var currentInput: AVCaptureDeviceInput?
+    /// Which back camera `configureSession` / `switchCamera` pick.
+    var lens: PhotoCaptureClient.Lens = .automatic
     /// Streams the current device's live readings; follows `currentDevice` as it changes.
     let readingsObserver = DeviceReadingsObserver()
     let sessionQueue = DispatchQueue(label: "PhotoCaptureDelegate.sessionQueue")
@@ -125,7 +127,7 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
         // Find camera device — prefer a depth-capable device for the position so the centre-dot
         // overlay can rank objects by true Z distance; falls back to the wide-angle camera.
         let avPosition: AVCaptureDevice.Position = position == .front ? .front : .back
-        guard let device = Self.bestDevice(position: avPosition) else {
+        guard let device = Self.bestDevice(position: avPosition, lens: lens) else {
             session.commitConfiguration()
             throw PhotoCaptureClient.Error.captureDeviceNotFound(position)
         }

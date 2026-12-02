@@ -130,6 +130,14 @@ actor PhotoCaptureClientActor {
         #endif
     }
 
+    func setLens(_ lens: PhotoCaptureClient.Lens) async throws {
+        logger("Setting lens to \(lens)")
+        delegate.lens = lens
+        guard delegate.isRunning else { return }
+        // Re-pick the device for the current position on the new lens.
+        try await switchCamera(to: currentPosition)
+    }
+
     func setFlashMode(_ mode: PhotoCaptureClient.FlashMode) {
         logger("Setting flash mode to \(mode)")
         currentFlashMode = mode

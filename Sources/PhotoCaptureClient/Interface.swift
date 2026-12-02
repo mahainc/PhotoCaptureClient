@@ -35,6 +35,10 @@ public struct PhotoCaptureClient: Sendable {
 
     public var switchCamera: @Sendable (_ position: CameraPosition) async throws -> Void
 
+    /// Run the back camera on `lens` from now on. Applied at the next `startSession`, or straight away
+    /// when the session is running. The default is `.automatic`.
+    public var setLens: @Sendable (_ lens: Lens) async throws -> Void
+
     public var setFlashMode: @Sendable (_ mode: FlashMode) async -> Void = { _ in }
 
     public var focus: @Sendable (_ point: CGPoint) async throws -> Void
