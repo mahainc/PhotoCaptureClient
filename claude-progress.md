@@ -2,17 +2,17 @@
 
 ## Current Verified State
 
-- Last updated: 2026-11-12
-- Repo root: `/Users/thanhhaikhong/Documents/PhotoCaptureClient`
+- Last updated: 2026-12-02
+- Repo root: `/Users/thanhhaikhong/Documents/PhotoCaptureClient` (branch `dev`)
 - Standard startup path: `./init.sh`
-- Standard verification path: `xcode-build --scheme PhotoCaptureClient-Package --platform ios`
-- Last verified commit: 5511891 (uncommitted working changes for histogram-001 + gestures-001 on top)
-- Last verification result: PASS — `xcode-build … --platform ios` BUILD SUCCEEDED (level 1) 2026-11-12, baseline + histogram-001 (probe-pass x3)
-- Features passing: 6 / 8 -- preview-001, detection-001, detection-002/003/004 passing; gestures-001 + histogram-001 implemented+compiles, chờ device validation; detection-005 not_started
-- Highest-priority unfinished feature: histogram-001 (active, chờ device validation); gestures-001 cũng chờ device; kế đó detection-005
-- Blockers: none (histogram-001 và gestures-001 chỉ chờ user test trên thiết bị thật)
-- Next best step: user validate histogram-001 trên device (bật histogram, kiểm 4 kênh realtime trên preview ảnh + video, không tụt frame) → mark passing; rồi gestures-001; rồi detection-005
-- What must not change while doing it: the two-beat camera flow (preview full-rate, detection throttled ~3fps); public API PhotoCaptureClient/MultiCamClient chỉ THÊM setHistogramVisible, không đổi cái cũ
+- Standard verification path: `xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests`, plus a device build of the consuming app (CAPTUREs) for `PhotoCaptureClientLive` and `Shaders.metal`, which the unit tests do not compile
+- Last verified commit: 77f31ac
+- Last verification result: PASS — 14/14 unit tests on the iOS simulator; CAPTUREs device build green; clean-code gate CC=PASS
+- Features passing: 13 / 14 — every feature except detection-005 (not_started)
+- Highest-priority unfinished feature: detection-005
+- Blockers: none
+- Next best step: whatever the consuming app needs next (video capture, picked-photo import); otherwise detection-005
+- What must not change while doing it: the two-beat camera flow (preview full-rate, detection throttled ~3 fps); `PreviewFilterUniforms` identical in `PreviewUniforms.swift` and `Shaders.metal`; public API only grows
 
 ## Known Issues
 
@@ -27,6 +27,9 @@
 - Cần trim `DiagnosticLog` + bỏ log DEPTH verbose trước bản release thật.
 - 2026-12-02: level-2 unit test NAY chạy được trên iOS simulator: `xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests`. Hai thứ từng chặn: (1) pin cũ swift-sharing 2.7.4 không link được với SDK iOS 27 (`SharedReader … SwiftUI.State` undefined khi link ObjectDetectionClientTests) → đã `swift package update` (swift-sharing 2.10.1, TCA 1.26.2, dependencies 1.17.2, …); (2) `.swift-format` thiếu khóa `orderedImports.shouldGroupImports` mà swift-format mới bắt buộc → đã thêm `false`. Wrapper `swift-test` vẫn không route iOS cho gói SPM thuần.
 - Gói nay là **iOS-only** (đã bỏ `.macOS` + mọi nhánh macOS/AppKit — xem Decision 2026-10-06). Hệ quả: `swift test` trên host macOS KHÔNG hợp lệ nữa (code iOS-only); SourceKit trong editor (đánh giá theo macOS host) sẽ báo đỏ `AVCaptureDepthDataOutput unavailable in macOS`, `Cannot find 'preferred'/'isRaw'`, `PreviewView has no member 'view'`… — đó là NHIỄU editor theo macOS, KHÔNG phải lỗi iOS. Verification thật = `xcode-build --platform ios` (xanh). Level-2 unit test cần route qua iOS simulator; wrapper `swift-test` hiện không route iOS cho gói SPM thuần (không có scheme) → unit test tự động vẫn chưa chạy được, cần dựng scheme iOS nếu muốn level-2.
+
+- 2026-12-02 · 60 fps unverified — `setFrameRate(60)` is a no-op when the `.photo`-preset format tops out at 30 fps, which is common; no device check yet.
+- 2026-12-02 · Sharpness and grain are resolution-dependent — the kernel works per pixel, so on a 12 MP photo (capture-002) they read weaker and finer than on the preview.
 
 ## Decisions Made
 
@@ -75,6 +78,16 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+
+### 2026-12-02 · session-005 · verified · Manual controls, preview looks, photo format and look-baked capture added
+**Four features added for CAPTUREs: controls-003, adjust-002, capture-001, capture-002.** The app needed every camera control as a placeable element, and needed real photo capture.
+- New controls: manual focus with an autofocus return, tint independent of kelvin, AE/AF lock, 24/30/60 fps, and the ultra-wide and telephoto lenses. Readings now carry focus, tint and field of view.
+- Preview looks: warmth, vignette, sharpness and grain, in the same kernel as the tone controls.
+- `PhotoSettings` gained `format`, `rotationAngle` and `appliesPreviewLook`. `PhotoLookRenderer` re-runs the kernel over a HEIF/JPEG off the main thread.
+Evidence: 14/14 unit tests on the iOS simulator; CAPTUREs device build green; clean-code PASS on every commit (b7765f6, 0988492, 880dc2e, 77f31ac); the user accepted each on haikt-vtn-ios.
+Bound: RAW is never filtered; 60 fps and the look on a full-resolution photo are not measured on device (see Known Issues).
+Next: detection-005.
+Next: give RAW+processed capture a look-baked companion if the app asks for it.
 
 ### Session 004 -- 2026-12-02
 

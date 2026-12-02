@@ -245,6 +245,94 @@
         "User confirmed on device 2026-12-02 (haikt-vtn-ios via CAPTUREs): brightness, contrast, saturation, highlights, shadows each change the live preview"
       ],
       "notes": "Folded into the existing channel-gain compute pass. Captured photos are out of scope until capture is wired in the app."
+    },
+    {
+      "id": "controls-003",
+      "priority": 2,
+      "area": "controls",
+      "title": "Manual focus, tint, AE/AF lock, frame rate, ultra-wide and telephoto lenses",
+      "user_visible_behavior": "A consumer can hold the lens at a position (or return to autofocus), lock white-balance tint independently of kelvin, lock auto exposure and focus, set 24/30/60 fps, and pick the ultra-wide or telephoto camera (falling back to the main camera); readings report focus, tint and the format's field of view.",
+      "status": "passing",
+      "dependencies": [
+        "controls-002"
+      ],
+      "verification": [
+        "xcodebuild test PhotoCaptureClientTests on the iOS simulator",
+        "Device: each control changes the live camera in CAPTUREs"
+      ],
+      "evidence": [
+        "b7765f6",
+        "xcodebuild test PhotoCaptureClientTests: Executed 13 tests, 0 failures",
+        "clean-code gate: CC=PASS (69 units, review complete round 1)",
+        "User accepted on device 2026-12-02 (haikt-vtn-ios via CAPTUREs) and asked to commit"
+      ],
+      "notes": "setFrameRate is a no-op when the active format cannot run at the rate; with the .photo preset many devices stop at 30 fps, so 60 fps is unverified on device. setLens returns early when the lens is unchanged."
+    },
+    {
+      "id": "adjust-002",
+      "priority": 2,
+      "area": "preview",
+      "title": "Preview looks: warmth, vignette, sharpness, grain",
+      "user_visible_behavior": "Four more PreviewAdjustment cases (each -1...1, grain counts negatives as none) applied live on the preview and the histogram in the same compute pass as the tone controls; all-neutral still skips the pass.",
+      "status": "passing",
+      "dependencies": [
+        "adjust-001"
+      ],
+      "verification": [
+        "xcode-build for device compiles Shaders.metal",
+        "Device: each look visibly changes the preview"
+      ],
+      "evidence": [
+        "0988492",
+        "xcodebuild test PhotoCaptureClientTests: Executed 13 tests, 0 failures",
+        "clean-code gate: CC=PASS (17 units, round 1)",
+        "User accepted on device 2026-12-02 and asked to commit"
+      ],
+      "notes": "PreviewFilterUniforms grew to a float4 plus twelve floats; Swift and Metal layouts must stay identical. Grain reseeds every frame from CACurrentMediaTime."
+    },
+    {
+      "id": "capture-001",
+      "priority": 1,
+      "area": "capture",
+      "title": "Photo format and rotation in capture settings",
+      "user_visible_behavior": "PhotoSettings chooses HEIF, JPEG or Bayer RAW (DNG), each falling back to the output's default when unsupported, and a rotation angle so the photo comes out upright; unsupported flash modes and qualities are skipped instead of raising.",
+      "status": "passing",
+      "dependencies": [
+        "preview-001"
+      ],
+      "verification": [
+        "xcodebuild test PhotoCaptureClientTests",
+        "Device: CAPTUREs saves an upright photo in the chosen format"
+      ],
+      "evidence": [
+        "880dc2e",
+        "xcodebuild test PhotoCaptureClientTests: Executed 14 tests, 0 failures",
+        "clean-code gate: CC=PASS (14 units, round 1)",
+        "User accepted on device 2026-12-02"
+      ],
+      "notes": "Rotation is applied to the photo output's video connection before each capture."
+    },
+    {
+      "id": "capture-002",
+      "priority": 1,
+      "area": "capture",
+      "title": "Bake the preview's look into taken photos",
+      "user_visible_behavior": "With PhotoSettings.appliesPreviewLook, a HEIF or JPEG photo carries the same tone and look adjustments as the preview, re-encoded in its own format with its metadata; RAW is left as recorded.",
+      "status": "passing",
+      "dependencies": [
+        "capture-001",
+        "adjust-002"
+      ],
+      "verification": [
+        "xcode-build for device compiles PhotoLookRenderer",
+        "Device: a photo taken with adjustments matches the preview"
+      ],
+      "evidence": [
+        "77f31ac",
+        "clean-code gate: CC=PASS (23 units, review complete round 3)",
+        "User accepted on device 2026-12-02 ('ok rồi đó')"
+      ],
+      "notes": "PhotoLookRenderer runs the applyPreviewFilter kernel on the actor, off the main thread. Sharpness and grain work per pixel, so on a 12 MP photo they read weaker and finer than on the preview."
     }
   ]
 }
