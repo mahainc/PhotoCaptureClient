@@ -68,14 +68,45 @@ fragment float4 fadingStillFragment(CameraVertexOut in [[stage_in]],
 /// Per-channel RGBA gain, applied once to produce the filtered texture that both the preview and
 /// the histogram then read. `1` leaves a channel unchanged. This is the filter; measuring the
 /// result is the histogram's separate job.
-kernel void applyChannelGain(texture2d<float, access::read> source [[texture(0)]],
-                             texture2d<float, access::write> destination [[texture(1)]],
-                             constant float4& gain [[buffer(0)]],
-                             uint2 gid [[thread_position_in_grid]]) {
+// Must match `PreviewFilterUniforms` in PreviewUniforms.swift exactly.
+struct PreviewFilterUniforms {
+    float4 gain;
+    float brightness;
+    float contrast;
+    float saturation;
+    float highlights;
+    float shadows;
+    float _pad0;
+    float _pad1;
+    float _pad2;
+};
+
+// Rec. 709 luma weights.
+constant float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
+// How far a full (±1) brightness, highlight or shadow adjustment moves a tone.
+constant float toneReach = 0.25;
+
+// The preview filter: per-channel gain, then brightness, contrast, highlights / shadows on luma, and
+// saturation. Every adjustment at 0 (and gain at 1) returns the source pixel unchanged.
+kernel void applyPreviewFilter(texture2d<float, access::read> source [[texture(0)]],
+                               texture2d<float, access::write> destination [[texture(1)]],
+                               constant PreviewFilterUniforms& filter [[buffer(0)]],
+                               uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= source.get_width() || gid.y >= source.get_height()) {
         return;
     }
-    destination.write(source.read(gid) * gain, gid);
+    float4 pixel = source.read(gid) * filter.gain;
+    float3 colour = pixel.rgb + filter.brightness * toneReach;
+    colour = (colour - 0.5) * (1.0 + filter.contrast) + 0.5;
+
+    float luma = dot(colour, lumaWeights);
+    float shadowWeight = 1.0 - smoothstep(0.0, 0.5, luma);
+    float highlightWeight = smoothstep(0.5, 1.0, luma);
+    colour += (filter.shadows * shadowWeight + filter.highlights * highlightWeight) * toneReach;
+
+    float grey = dot(colour, lumaWeights);
+    colour = mix(float3(grey), colour, 1.0 + filter.saturation);
+    destination.write(float4(saturate(colour), pixel.a), gid);
 }
 
 // MARK: - Bounding Box Overlay Rendering

@@ -159,6 +159,10 @@ public struct PhotoCaptureClient: Sendable {
     /// `(1,1,1,1)` leaves the feed untouched.
     public var setPreviewChannelGains: @Sendable (_ gains: SIMD4<Float>) -> Void = { _ in }
 
+    /// Set one tonal adjustment on the live preview and the histogram reading it, not the captured
+    /// photo; `value` is clamped to `-1...1`, and all-zero leaves the feed untouched.
+    public var setPreviewAdjustment: @Sendable (_ adjustment: PreviewAdjustment, _ value: Float) -> Void = { _, _ in }
+
     /// Minimum gap between frames delivered on `pixelBufferStream` (default 0.333 s, ~3 fps).
     /// Lower it while a consumer needs more frames, e.g. live OCR; the preview is unaffected.
     public var setFrameDeliveryInterval: @Sendable (_ seconds: TimeInterval) async -> Void = { _ in }

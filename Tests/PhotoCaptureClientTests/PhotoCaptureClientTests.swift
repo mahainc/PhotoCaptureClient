@@ -171,6 +171,13 @@ final class PhotoCaptureClientTests: XCTestCase {
         }
     }
 
+    func testPreviewAdjustmentsCoverTheFiveToneControls() {
+        XCTAssertEqual(
+            Set(PhotoCaptureClient.PreviewAdjustment.allCases),
+            [.brightness, .contrast, .saturation, .highlights, .shadows]
+        )
+    }
+
     func testFallbackExposureLimitsAreOrdered() {
         let limits = PhotoCaptureClient.ExposureLimits.fallback
         XCTAssertLessThan(limits.iso.lowerBound, limits.iso.upperBound)

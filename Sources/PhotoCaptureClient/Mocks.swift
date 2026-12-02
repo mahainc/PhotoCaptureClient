@@ -74,6 +74,7 @@ extension PhotoCaptureClient {
         setHistogramVisible: { _ in },
         setHistogramConfig: { _ in },
         setPreviewChannelGains: { _ in },
+        setPreviewAdjustment: { _, _ in },
         setFrameDeliveryInterval: { _ in },
         setPreviewPerformanceMode: { _ in }
     )
@@ -131,6 +132,7 @@ extension PhotoCaptureClient {
         setHistogramVisible: { _ in },
         setHistogramConfig: { _ in },
         setPreviewChannelGains: { _ in },
+        setPreviewAdjustment: { _, _ in },
         setFrameDeliveryInterval: { _ in },
         setPreviewPerformanceMode: { _ in }
     )
@@ -193,6 +195,7 @@ extension PhotoCaptureClient {
         setHistogramVisible: { _ in },
         setHistogramConfig: { _ in },
         setPreviewChannelGains: { _ in },
+        setPreviewAdjustment: { _, _ in },
         setFrameDeliveryInterval: { _ in },
         setPreviewPerformanceMode: { _ in }
     )

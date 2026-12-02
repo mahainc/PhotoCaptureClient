@@ -368,6 +368,13 @@ actor PhotoCaptureClientActor {
         func setChannelGains(_ gains: SIMD4<Float>) {
             metalRenderer?.setChannelGains(gains)
         }
+
+        func setPreviewAdjustment(
+            _ adjustment: PhotoCaptureClient.PreviewAdjustment,
+            to value: Float
+        ) {
+            metalRenderer?.setAdjustment(adjustment, to: value)
+        }
     #endif
 
     // MARK: - Helpers

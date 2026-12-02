@@ -15,7 +15,7 @@
         let boxPipeline: MTLRenderPipelineState
         let boxVertexBuffer: MTLBuffer
         let histogramOverlay: Histogram.Overlay?
-        let channelGainPipeline: MTLComputePipelineState?
+        let previewFilterPipeline: MTLComputePipelineState?
         let textPipeline: MTLRenderPipelineState?
         let fadingStillPipeline: MTLRenderPipelineState?
     }
@@ -79,7 +79,7 @@
             let histogramOverlay = Histogram.Overlay.create(device: device)
 
             // Optional: the preview still runs (unfiltered) if the gain pipeline fails to build.
-            let channelGainPipeline = library.makeFunction(name: "applyChannelGain")
+            let previewFilterPipeline = library.makeFunction(name: "applyPreviewFilter")
                 .flatMap { try? device.makeComputePipelineState(function: $0) }
 
             // Optional: the preview still runs, without text overlays, if the text pipeline fails to build.
@@ -104,7 +104,7 @@
                     boxPipeline: boxPipeline,
                     boxVertexBuffer: boxVertexBuffer,
                     histogramOverlay: histogramOverlay,
-                    channelGainPipeline: channelGainPipeline,
+                    previewFilterPipeline: previewFilterPipeline,
                     textPipeline: textPipeline,
                     fadingStillPipeline: fadingStillPipeline
                 )

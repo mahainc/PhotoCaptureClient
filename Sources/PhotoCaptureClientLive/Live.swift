@@ -102,6 +102,9 @@ extension PhotoCaptureClient: DependencyKey {
             setPreviewChannelGains: { gains in
                 Task { await actor.setChannelGains(gains) }
             },
+            setPreviewAdjustment: { adjustment, value in
+                Task { await actor.setPreviewAdjustment(adjustment, to: value) }
+            },
             setFrameDeliveryInterval: { seconds in
                 await actor.setFrameDeliveryInterval(seconds)
             },

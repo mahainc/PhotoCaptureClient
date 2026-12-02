@@ -4,27 +4,27 @@
 
     extension MetalPreviewRenderer {
 
-        // MARK: - Channel-Gain Filter
+        // MARK: - Preview Filter
 
         /// Returns the texture the preview and histogram should read: the camera texture passed
-        /// through the channel-gain filter. Neutral gain (or a missing pipeline) is a no-op that
-        /// returns the camera texture unchanged, so the filter costs nothing when it is off.
+        /// through the preview filter (channel gain + tonal adjustments). Neutral settings (or a missing
+        /// pipeline) return the camera texture unchanged, so the filter costs nothing when it is off.
         func filteredTexture(
             from camera: MTLTexture,
-            gains: SIMD4<Float>,
+            through filter: PreviewFilter,
             in commandBuffer: MTLCommandBuffer
         ) -> MTLTexture {
-            guard gains != .one, let channelGainPipeline,
+            guard filter.isActive, let previewFilterPipeline,
                 let destination = gainDestination(matching: camera),
                 let encoder = commandBuffer.makeComputeCommandEncoder()
             else {
                 return camera
             }
-            var gain = gains
-            encoder.setComputePipelineState(channelGainPipeline)
+            var uniforms = filter.uniforms
+            encoder.setComputePipelineState(previewFilterPipeline)
             encoder.setTexture(camera, index: 0)
             encoder.setTexture(destination, index: 1)
-            encoder.setBytes(&gain, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
+            encoder.setBytes(&uniforms, length: MemoryLayout<PreviewFilterUniforms>.stride, index: 0)
             let tile = 16
             encoder.dispatchThreadgroups(
                 MTLSize(

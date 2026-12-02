@@ -41,7 +41,7 @@
         /// which the preview and the histogram then both read. `nil` if the pipeline could not be
         /// built — the preview then shows the unfiltered feed. The filter transforms pixels; the
         /// histogram only measures them.
-        let channelGainPipeline: MTLComputePipelineState?
+        let previewFilterPipeline: MTLComputePipelineState?
 
         /// Live-translated text, drawn in the camera pass. `nil` if its pipeline could not be built.
         private let textOverlayLayer: TextOverlayLayer?
@@ -112,6 +112,10 @@
         /// pixels. `(1,1,1,1)` leaves the feed untouched. Written from any thread, read in `draw`.
         let _channelGains = OSAllocatedUnfairLock<SIMD4<Float>>(initialState: .one)
 
+        /// Tonal adjustments applied to the live preview and the histogram, alongside the channel gain.
+        /// Neutral leaves the feed untouched. Written from any thread, read in `draw`.
+        private let _adjustments = OSAllocatedUnfairLock<PreviewAdjustments>(initialState: .neutral)
+
         /// Dirty flag — set by enqueueFrame, cleared by draw. Prevents redundant draws.
         private let _needsDraw = OSAllocatedUnfairLock<Bool>(initialState: false)
 
@@ -166,7 +170,7 @@
             self.boxPipeline = resources.boxPipeline
             self.boxVertexBuffer = resources.boxVertexBuffer
             self.histogramOverlay = resources.histogramOverlay
-            self.channelGainPipeline = resources.channelGainPipeline
+            self.previewFilterPipeline = resources.previewFilterPipeline
             self.textOverlayLayer = resources.textPipeline.map {
                 TextOverlayLayer(device: resources.device, pipeline: $0)
             }
@@ -443,6 +447,15 @@
             markNeedsRedraw()
         }
 
+        /// Set one tonal adjustment (clamped to `-1...1`) on the live preview and the histogram.
+        func setAdjustment(
+            _ adjustment: PhotoCaptureClient.PreviewAdjustment,
+            to value: Float
+        ) {
+            _adjustments.withLock { $0 = $0.setting(adjustment, to: value) }
+            markNeedsRedraw()
+        }
+
         /// Flag a redraw and request one on the main thread (MTKView requires main-thread display).
         private func markNeedsRedraw() {
             _needsDraw.withLock { $0 = true }
@@ -553,11 +566,14 @@
 
             let histogramVisible = _histogramVisible.withLock { $0 }
             let histogramConfig = _histogramConfig.withLock { $0 }
-            let channelGains = _channelGains.withLock { $0 }
+            let filter = PreviewFilter(
+                gains: _channelGains.withLock { $0 },
+                adjustments: _adjustments.withLock { $0 }
+            )
 
-            // Apply the channel-gain filter once; the preview and the histogram both read its result,
+            // Apply the preview filter once; the preview and the histogram both read its result,
             // so the filter transforms pixels in one place and the histogram just measures them.
-            let sourceTexture = filteredTexture(from: shownTexture, gains: channelGains, in: commandBuffer)
+            let sourceTexture = filteredTexture(from: shownTexture, through: filter, in: commandBuffer)
 
             // Histogram compute runs before the render pass so the draw reads fresh bins.
             // Encoded on the same command buffer; the draw step adds it over the frame below.
