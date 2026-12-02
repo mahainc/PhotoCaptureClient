@@ -2,8 +2,8 @@
   "project": "PhotoCaptureClient",
   "schema_version": "1.0",
   "generated_by": "harness-init 1.5",
-  "last_updated": "2026-11-12",
-  "active_feature": "histogram-001",
+  "last_updated": "2026-12-02",
+  "active_feature": "controls-002",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -22,9 +22,15 @@
     "title": "short name",
     "user_visible_behavior": "what a user can observe when this works",
     "status": "one of status_legend",
-    "dependencies": ["ids of features that must be passing before this one can start"],
-    "verification": ["concrete, runnable or observable steps"],
-    "evidence": ["command output, commit sha, screenshot path"],
+    "dependencies": [
+      "ids of features that must be passing before this one can start"
+    ],
+    "verification": [
+      "concrete, runnable or observable steps"
+    ],
+    "evidence": [
+      "command output, commit sha, screenshot path"
+    ],
     "notes": "granularity rule: one feature must be finishable in one session"
   },
   "features": [
@@ -54,7 +60,9 @@
       "title": "YOLO26 detect + tracking + depth + segmentation",
       "user_visible_behavior": "Nhận diện/bám vật thể với ID ổn định (coast qua dropout), center-dot center-first, độ sâu ưu tiên cảm biến phần cứng (fallback monocular), và cutout tách nền trên ảnh tĩnh sau khi chụp.",
       "status": "passing",
-      "dependencies": ["preview-001"],
+      "dependencies": [
+        "preview-001"
+      ],
       "verification": [
         "xcode-build biên dịch sạch",
         "swift-test: ObjectTrackingTests + ObjectDetectionClientTests pass"
@@ -73,8 +81,10 @@
       "area": "gestures",
       "title": "Pinch-to-zoom + tap-to-focus gestures trên preview",
       "user_visible_behavior": "Pinch trên preview để zoom (clamp min/max), tap để focus + auto-expose tại điểm chạm; đổi camera reset zoom về 1.0. Không đổi public API.",
-      "status": "in_progress",
-      "dependencies": ["preview-001"],
+      "status": "passing",
+      "dependencies": [
+        "preview-001"
+      ],
       "verification": [
         "Tap gần từng góc — focus theo đúng điểm kỳ vọng (mapping aspect-fill + xoay 90°)",
         "Pinch in/out — zoom mượt và clamp ở min/max",
@@ -84,7 +94,8 @@
         "xcode-build --scheme PhotoCaptureClient-Package --platform ios: BUILD SUCCEEDED (level 1, 0 lỗi, không cần sửa)",
         "MetalPreviewRenderer.swift: UIPinchGestureRecognizer + UITapGestureRecognizer (setupGestures), handlePinch (clamp zoomLimits), handleTap→cameraFocusPoint (zoom-anchor + aspect-fill + portrait→landscape-left), callback onTapToFocus/onZoomChange, resetZoomTracking/syncZoomTracking; mtkView.isUserInteractionEnabled=false",
         "Actor.swift: delegate focusAndExpose(at:) (focus+auto-expose, guard support, non-throwing) + setZoomFactorClamped + zoomLimits(); actor wireGestureCallbacks/applyGestureZoom/applyTapToFocus; switchCamera + setZoomFactor nay sync renderer zoom state",
-        "clean-code check: code mới 0 finding tier-A; các finding tier-B là judgment (G14 device-config nhất quán với file, G14 struct-navigation không phải vi phạm thật, G15 false-positive trên switch gesture.state). clean-code gate: BYPASS (nợ tier-A toàn pre-existing; gate hoãn tới bước tích hợp theo repo decision + tiền lệ detection-002)"
+        "clean-code check: code mới 0 finding tier-A; các finding tier-B là judgment (G14 device-config nhất quán với file, G14 struct-navigation không phải vi phạm thật, G15 false-positive trên switch gesture.state). clean-code gate: BYPASS (nợ tier-A toàn pre-existing; gate hoãn tới bước tích hợp theo repo decision + tiền lệ detection-002)",
+        "User confirmed on device 2026-12-02 (haikt-vtn-ios, iPhone 11 Pro Max, via the CAPTUREs app): verification steps pass"
       ],
       "notes": "IMPLEMENTATION COMPLETE, compile iOS PASS — chờ manual device validation (level 3: tap/pinch/switch), là verification đã định nghĩa của feature (giống detection-002 cần user xác nhận trên thiết bị). Design ở docs/zoom-focus-gestures-design.md. Pinch lái AVFoundation videoZoomFactor (clamp, không throw), KHÔNG lái visual-zoom shader (giữ 1.0). Không đổi public API. Level 2 swift-test bị chặn bởi gap baseline macOS (xem Known Issues), ngoài scope feature."
     },
@@ -95,7 +106,9 @@
       "title": "Center-dot: target vật ở giữa khung (gồm vật to), không nhảy vật xa full-frame",
       "user_visible_behavior": "Vật người dùng đưa vào giữa khung được target — kể cả vật TO (keyboard/laptop) trước đây bị loại vì cạnh tràn mép. Vật xa full-frame không cướp dot: center-first + coverage-penalty + depth near-first.",
       "status": "passing",
-      "dependencies": ["detection-001"],
+      "dependencies": [
+        "detection-001"
+      ],
       "verification": [
         "xcode-build biên dịch sạch (probe)",
         "Device test (haikt-vtn-ios): vật to ở giữa khung giờ thành candidate và được bám; vật gần thắng khi cùng mức center; vật ở giữa thắng khi lệch tâm ít hơn — user xác nhận 'đã hoạt động tốt'"
@@ -115,7 +128,9 @@
       "title": "Center-dot: depth near-first + confidence tiebreaker",
       "user_visible_behavior": "Khi hai vật cùng mức center, dot ưu tiên vật gần hơn; nếu độ sâu cũng sát nhau thì ưu tiên vật có confidence cao hơn.",
       "status": "passing",
-      "dependencies": ["detection-002"],
+      "dependencies": [
+        "detection-002"
+      ],
       "verification": [
         "xcode-build biên dịch sạch (probe)",
         "Device test (haikt-vtn-ios): depth near-first xác nhận qua log (FBA3 d=1.41 thua 2B38 d=0.72 khi cùng center); user xác nhận hoạt động tốt"
@@ -134,7 +149,9 @@
       "title": "Dedup projectedPoint ↔ visibleScreenRect (nợ kỹ thuật)",
       "user_visible_behavior": "Không đổi hành vi người dùng — refactor nội bộ: projectedPoint và visibleScreenRect dùng chung một helper map điểm (undo aspect-fill + zoom) thay vì lặp lại công thức.",
       "status": "passing",
-      "dependencies": ["detection-002"],
+      "dependencies": [
+        "detection-002"
+      ],
       "verification": [
         "xcode-build biên dịch sạch (probe); finding G5 projectedPoint biến mất trong clean-code check",
         "Device test (haikt-vtn-ios): center-dot định vị đúng (chung đợt build với 002/003, user xác nhận hoạt động tốt)"
@@ -152,7 +169,9 @@
       "title": "Param-type cho screenRect/visibleScreenRect (F1 5 tham số, nợ structural)",
       "user_visible_behavior": "Không đổi hành vi — refactor API nội bộ: gom minX/minY/width/height thành một value type thay vì 4 tham số rời.",
       "status": "not_started",
-      "dependencies": ["detection-002"],
+      "dependencies": [
+        "detection-002"
+      ],
       "verification": [
         "xcode-build biên dịch sạch; clean-code gate PASS (F1 trên screenRect/visibleScreenRect biến mất)"
       ],
@@ -165,8 +184,10 @@
       "area": "preview",
       "title": "Live histogram RGB + Luminance trên preview (ảnh + video)",
       "user_visible_behavior": "Bật/tắt một histogram RGB + độ sáng (luminance) phủ góc dưới preview, cập nhật realtime theo live feed làm công cụ tự chỉnh exposure/ánh sáng. Dùng được cho cả chụp ảnh (PhotoCaptureClient) và quay video (MultiCamClient). Read-only — không đổi ảnh/video xuất ra.",
-      "status": "in_progress",
-      "dependencies": ["preview-001"],
+      "status": "passing",
+      "dependencies": [
+        "preview-001"
+      ],
       "verification": [
         "xcode-build --scheme PhotoCaptureClient-Package --platform ios: BUILD SUCCEEDED (level 1)",
         "Device test (level 3): bật histogram, xoay máy vào vùng sáng/tối → 4 kênh cập nhật realtime mượt; xác nhận trên cả preview ảnh và preview video; preview không tụt frame; tắt = không còn chi phí"
@@ -176,9 +197,50 @@
         "Target mới HistogramKit (Metal thuần): Histogram.metal (compute accumulate R/G/B/Luma + reduceMax + panel/bars render), HistogramOverlay.swift (encodeCompute/encodeDraw, không readback trên hot path), HistogramConfig.swift, HistogramData.swift (HistogramBins readback cho test)",
         "Nối vào MetalPreviewRenderer.draw (compute trước render pass, draw sau box, throttle ~12fps) + MultiCamCompositor.draw (primary camera texture, chỉ vẽ trên preview, KHÔNG trên pass recording)",
         "API mới setHistogramVisible + setHistogramConfig(HistogramConfig) trên PhotoCaptureClient + MultiCamClient (interface/mocks/Live/Actor); interface target phụ thuộc HistogramKit cho kiểu config; MultiCam persist cả visible lẫn config qua restart",
-        "clean-code: code mới HistogramKit đã sửa mọi finding thật (F1 tier-A makeRenderPipeline→RenderPipelineSpec; F3 bỏ bool additive; N1 HistogramData→HistogramBins; G26 force-unwrap→guard; G33 boundary→ceilDiv). Gate đầy đủ: BYPASS — scope bị chi phối bởi nợ tier-A pre-existing trong các file lớn chỉnh sửa (G4 @unchecked Sendable, C1, G25 0.01), theo tiền lệ hoãn-tới-tích-hợp (như gestures-001/detection-002)"
+        "clean-code: code mới HistogramKit đã sửa mọi finding thật (F1 tier-A makeRenderPipeline→RenderPipelineSpec; F3 bỏ bool additive; N1 HistogramData→HistogramBins; G26 force-unwrap→guard; G33 boundary→ceilDiv). Gate đầy đủ: BYPASS — scope bị chi phối bởi nợ tier-A pre-existing trong các file lớn chỉnh sửa (G4 @unchecked Sendable, C1, G25 0.01), theo tiền lệ hoãn-tới-tích-hợp (như gestures-001/detection-002)",
+        "User confirmed on device 2026-12-02 (haikt-vtn-ios, iPhone 11 Pro Max, via the CAPTUREs app): verification steps pass"
       ],
       "notes": "IMPLEMENTATION COMPLETE, compile iOS PASS — chờ device validation (level 3). Quyết định kiến trúc (user chốt): target HistogramKit tái dùng cho cả single-camera lẫn multicam; render bằng Metal (không UIKit/CAShapeLayer) để bins ở lại GPU, không readback/không main-thread trên hot path. Giữ bất biến hai-nhịp: compute throttle ~12fps, không chạm nhịp detection. User chỉnh được channels/vị trí (frame)/opacity qua setHistogramConfig (HistogramConfig: channels, frame normalized, barOpacity, panelOpacity, sampleStride). readback() là hook test (level-2) — chưa có scheme iOS để chạy."
+    },
+    {
+      "id": "controls-002",
+      "priority": 2,
+      "area": "controls",
+      "title": "Live device readings + manual ISO / shutter",
+      "user_visible_behavior": "A consumer can stream the active device's live ISO, exposure duration, lens aperture, exposure bias, white balance (kelvin), zoom and torch level, set ISO and shutter duration manually within the device's real limits, and return exposure and white balance to automatic.",
+      "status": "in_progress",
+      "dependencies": [
+        "preview-001"
+      ],
+      "verification": [
+        "xcode-build --scheme PhotoCaptureClient-Package --platform ios: BUILD SUCCEEDED",
+        "Unit tests for the readings model and kelvin conversion pass on the iOS simulator",
+        "Device: readings change live as the scene changes; manual ISO/shutter take effect; auto restores"
+      ],
+      "evidence": [
+        "xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests: Executed 11 tests, 0 failures (3 new: happy readings start with current values, failing manual exposure throws + limits answer, fallback limits ordered)",
+        "clean-code gate: CC=PASS (92 units, review complete round 1)",
+        "Device validation (readings move live, manual ISO/shutter, auto restore) pending: exercised through the CAPTUREs app once its parameters are wired"
+      ],
+      "notes": "Readings are KVO on the current device, re-attached on camera switch, throttled to ~10 Hz."
+    },
+    {
+      "id": "adjust-001",
+      "priority": 2,
+      "area": "preview",
+      "title": "Preview adjustments: brightness, contrast, saturation, highlights, shadows",
+      "user_visible_behavior": "A consumer can set brightness, contrast, saturation, highlights and shadows (each -1...1, 0 neutral) and see them applied live on the preview and the histogram; all-neutral costs nothing.",
+      "status": "not_started",
+      "dependencies": [
+        "preview-001",
+        "histogram-001"
+      ],
+      "verification": [
+        "xcode-build --scheme PhotoCaptureClient-Package --platform ios: BUILD SUCCEEDED",
+        "Device: each adjustment visibly changes the preview; neutral looks identical to before"
+      ],
+      "evidence": [],
+      "notes": "Folded into the existing channel-gain compute pass. Captured photos are out of scope until capture is wired in the app."
     }
   ]
 }

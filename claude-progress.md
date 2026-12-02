@@ -25,6 +25,7 @@
 - App tiêu thụ (Lensy) `Features/Package.swift` đang local-path override tạm → cần đổi về `from: "0.5.0"` sau khi đã release.
 - clean-code gate đang hoãn tới bước tích hợp.
 - Cần trim `DiagnosticLog` + bỏ log DEPTH verbose trước bản release thật.
+- 2026-12-02: level-2 unit test NAY chạy được trên iOS simulator: `xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests`. Hai thứ từng chặn: (1) pin cũ swift-sharing 2.7.4 không link được với SDK iOS 27 (`SharedReader … SwiftUI.State` undefined khi link ObjectDetectionClientTests) → đã `swift package update` (swift-sharing 2.10.1, TCA 1.26.2, dependencies 1.17.2, …); (2) `.swift-format` thiếu khóa `orderedImports.shouldGroupImports` mà swift-format mới bắt buộc → đã thêm `false`. Wrapper `swift-test` vẫn không route iOS cho gói SPM thuần.
 - Gói nay là **iOS-only** (đã bỏ `.macOS` + mọi nhánh macOS/AppKit — xem Decision 2026-10-06). Hệ quả: `swift test` trên host macOS KHÔNG hợp lệ nữa (code iOS-only); SourceKit trong editor (đánh giá theo macOS host) sẽ báo đỏ `AVCaptureDepthDataOutput unavailable in macOS`, `Cannot find 'preferred'/'isRaw'`, `PreviewView has no member 'view'`… — đó là NHIỄU editor theo macOS, KHÔNG phải lỗi iOS. Verification thật = `xcode-build --platform ios` (xanh). Level-2 unit test cần route qua iOS simulator; wrapper `swift-test` hiện không route iOS cho gói SPM thuần (không có scheme) → unit test tự động vẫn chưa chạy được, cần dựng scheme iOS nếu muốn level-2.
 
 ## Decisions Made
@@ -74,6 +75,14 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+
+### Session 004 -- 2026-12-02
+
+- Goal: controls-002 (live readings + manual ISO/shutter) cho app CAPTUREs; trước đó user xác nhận gestures-001 + histogram-001 chạy đúng trên device → passing.
+- Completed: `DeviceReadings` (Exposure/WhiteBalance/Optics) + `ExposureLimits`; interface `readings`, `setISO`, `setShutterDuration`, `exposureLimits`, `setAutoExposure`, `setAutoWhiteBalance`; Live: actor `DeviceReadingsObserver` (KVO 9 key path, gộp 100 ms, theo `currentDevice` qua `uniqueID`), `PhotoCaptureDelegate+ManualExposure`; mock noop/happy/failing + `DeviceReadings.sample`.
+- Verification run: xcodebuild test PhotoCaptureClientTests 11/11 pass; clean-code gate PASS.
+- Baseline fix: Package.resolved update + `.swift-format` shouldGroupImports (xem Known Issues).
+- Next best step: adjust-001 (preview adjustments), rồi device validation qua CAPTUREs.
 ### Session 003 -- 2026-11-12
 
 - Goal: đưa live Histogram (RGB + Luminance) lên preview, realtime, dùng cho cả chụp ảnh và quay video.

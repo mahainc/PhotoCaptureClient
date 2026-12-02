@@ -55,6 +55,12 @@ extension PhotoCaptureClient {
         setWhiteBalanceKelvin: { _ in },
         zoomFactorRange: { 1.0...5.0 },
         setTorchLevel: { _ in },
+        readings: { AsyncStream { _ in } },
+        setISO: { _ in },
+        setShutterDuration: { _ in },
+        exposureLimits: { .fallback },
+        setAutoExposure: {},
+        setAutoWhiteBalance: {},
         requestAuthorization: { .authorized },
         authorizationStatus: { .authorized },
         events: { AsyncStream { _ in } },
@@ -99,6 +105,12 @@ extension PhotoCaptureClient {
         setWhiteBalanceKelvin: { _ in },
         zoomFactorRange: { 1.0...5.0 },
         setTorchLevel: { _ in },
+        readings: { AsyncStream { $0.yield(.sample) } },
+        setISO: { _ in },
+        setShutterDuration: { _ in },
+        exposureLimits: { .fallback },
+        setAutoExposure: {},
+        setAutoWhiteBalance: {},
         requestAuthorization: { .authorized },
         authorizationStatus: { .authorized },
         events: {
@@ -154,6 +166,12 @@ extension PhotoCaptureClient {
         setTorchLevel: { _ in
             throw PhotoCaptureClient.Error.captureSessionNotRunning
         },
+        readings: { AsyncStream { _ in } },
+        setISO: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setShutterDuration: { _ in throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        exposureLimits: { .fallback },
+        setAutoExposure: { throw PhotoCaptureClient.Error.captureSessionNotRunning },
+        setAutoWhiteBalance: { throw PhotoCaptureClient.Error.captureSessionNotRunning },
         requestAuthorization: { .denied },
         authorizationStatus: { .denied },
         events: {
@@ -177,5 +195,16 @@ extension PhotoCaptureClient {
         setPreviewChannelGains: { _ in },
         setFrameDeliveryInterval: { _ in },
         setPreviewPerformanceMode: { _ in }
+    )
+}
+
+// MARK: - Sample Readings
+
+extension PhotoCaptureClient.DeviceReadings {
+    /// A plausible daylight reading from a wide camera, for previews and the happy mock.
+    public static let sample = Self(
+        exposure: .init(iso: 100, duration: 1.0 / 120, bias: 0, isManual: false),
+        whiteBalance: .init(kelvin: 5200, isManual: false),
+        optics: .init(aperture: 1.8, zoomFactor: 1, torchLevel: 0)
     )
 }

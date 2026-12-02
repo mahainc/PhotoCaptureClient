@@ -45,6 +45,24 @@ extension PhotoCaptureClient: DependencyKey {
             setTorchLevel: { level in
                 try await actor.setTorchLevel(level)
             },
+            readings: {
+                await actor.readings()
+            },
+            setISO: { iso in
+                try await actor.setISO(iso)
+            },
+            setShutterDuration: { seconds in
+                try await actor.setShutterDuration(seconds)
+            },
+            exposureLimits: {
+                await actor.exposureLimits()
+            },
+            setAutoExposure: {
+                try await actor.setAutoExposure()
+            },
+            setAutoWhiteBalance: {
+                try await actor.setAutoWhiteBalance()
+            },
             requestAuthorization: {
                 await actor.requestAuthorization()
             },

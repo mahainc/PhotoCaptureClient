@@ -232,6 +232,36 @@ actor PhotoCaptureClientActor {
             logger("Setting torch level to \(level)")
             try delegate.setTorchLevel(level)
         }
+
+        // MARK: - Live Readings / Manual Exposure
+
+        func readings() -> AsyncStream<PhotoCaptureClient.DeviceReadings> {
+            delegate.readingsObserver.stream()
+        }
+
+        func setISO(_ iso: Float) async throws {
+            logger("Setting ISO to \(iso)")
+            try delegate.setISO(iso)
+        }
+
+        func setShutterDuration(_ seconds: Double) async throws {
+            logger("Setting shutter duration to \(seconds)s")
+            try delegate.setShutterDuration(seconds)
+        }
+
+        func exposureLimits() -> PhotoCaptureClient.ExposureLimits {
+            delegate.exposureLimits()
+        }
+
+        func setAutoExposure() async throws {
+            logger("Returning exposure to auto")
+            try delegate.setAutoExposure()
+        }
+
+        func setAutoWhiteBalance() async throws {
+            logger("Returning white balance to auto")
+            try delegate.setAutoWhiteBalance()
+        }
     #endif
 
     // MARK: - Authorization

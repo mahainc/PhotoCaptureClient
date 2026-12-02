@@ -100,8 +100,15 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
     // Framework objects — owned by the delegate, never by the actor
     var captureSession: AVCaptureSession?
     var photoOutput: AVCapturePhotoOutput?
-    var currentDevice: AVCaptureDevice?
+    var currentDevice: AVCaptureDevice? {
+        didSet {
+            let deviceID = currentDevice?.uniqueID
+            Task { [readingsObserver] in await readingsObserver.attach(toDeviceWithID: deviceID) }
+        }
+    }
     var currentInput: AVCaptureDeviceInput?
+    /// Streams the current device's live readings; follows `currentDevice` as it changes.
+    let readingsObserver = DeviceReadingsObserver()
     let sessionQueue = DispatchQueue(label: "PhotoCaptureDelegate.sessionQueue")
 
     var isRunning: Bool {

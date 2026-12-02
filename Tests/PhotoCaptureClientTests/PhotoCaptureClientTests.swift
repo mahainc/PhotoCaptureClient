@@ -1,7 +1,6 @@
 import Dependencies
-import XCTest
-
 @testable import PhotoCaptureClient
+import XCTest
 
 final class PhotoCaptureClientTests: XCTestCase {
     func testHappyPath() async throws {
@@ -131,6 +130,52 @@ final class PhotoCaptureClientTests: XCTestCase {
             let zoomRange = await client.zoomFactorRange()
             XCTAssertLessThanOrEqual(zoomRange.upperBound, 10.0)
         }
+    }
+
+    func testHappyReadingsStartWithTheCurrentValues() async {
+        await withDependencies {
+            $0.photoCapture = .happy
+        } operation: {
+            @Dependency(\.photoCapture) var client
+
+            var iterator = await client.readings().makeAsyncIterator()
+            let first = await iterator.next()
+
+            XCTAssertEqual(first, .sample)
+        }
+    }
+
+    func testFailingManualExposureThrowsAndLimitsStillAnswer() async {
+        await withDependencies {
+            $0.photoCapture = .failing
+        } operation: {
+            @Dependency(\.photoCapture) var client
+
+            let setters: [@Sendable () async throws -> Void] = [
+                { try await client.setISO(400) },
+                { try await client.setShutterDuration(1.0 / 60) },
+                { try await client.setAutoExposure() },
+                { try await client.setAutoWhiteBalance() },
+            ]
+            for setter in setters {
+                do {
+                    try await setter()
+                    XCTFail("Expected error")
+                } catch {
+                    XCTAssertTrue(error is PhotoCaptureClient.Error)
+                }
+            }
+
+            let limits = await client.exposureLimits()
+            XCTAssertEqual(limits, .fallback)
+        }
+    }
+
+    func testFallbackExposureLimitsAreOrdered() {
+        let limits = PhotoCaptureClient.ExposureLimits.fallback
+        XCTAssertLessThan(limits.iso.lowerBound, limits.iso.upperBound)
+        XCTAssertLessThan(limits.duration.lowerBound, limits.duration.upperBound)
+        XCTAssertGreaterThan(limits.duration.lowerBound, 0)
     }
 
     func testPhotoSettingsConvenience() {

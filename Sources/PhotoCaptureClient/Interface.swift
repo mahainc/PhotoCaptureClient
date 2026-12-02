@@ -77,6 +77,30 @@ public struct PhotoCaptureClient: Sendable {
     /// is switched on at `max(level, 0.01)`. No-op on devices without a torch (e.g. the front camera).
     public var setTorchLevel: @Sendable (_ level: Float) async throws -> Void
 
+    // MARK: - Live Readings / Manual Exposure
+
+    /// The active camera's live readings: emits the current values on subscribe, then on every change
+    /// (coalesced to about ten a second), following the device across camera switches. Ends when the
+    /// subscriber cancels.
+    public var readings: @Sendable () async -> AsyncStream<DeviceReadings> = { AsyncStream { _ in } }
+
+    /// Set ISO by hand, clamped to the active format's range; the exposure duration is kept. Switches
+    /// exposure to manual until `setAutoExposure` is called.
+    public var setISO: @Sendable (_ iso: Float) async throws -> Void
+
+    /// Set the exposure duration in seconds by hand, clamped to the active format's range; ISO is kept.
+    /// Switches exposure to manual until `setAutoExposure` is called.
+    public var setShutterDuration: @Sendable (_ seconds: Double) async throws -> Void
+
+    /// The active format's manual-exposure limits; `ExposureLimits.fallback` when no device is active.
+    public var exposureLimits: @Sendable () async -> ExposureLimits = { .fallback }
+
+    /// Return exposure to continuous automatic exposure, undoing `setISO` / `setShutterDuration`.
+    public var setAutoExposure: @Sendable () async throws -> Void
+
+    /// Return white balance to continuous automatic, undoing `setWhiteBalanceKelvin`.
+    public var setAutoWhiteBalance: @Sendable () async throws -> Void
+
     // MARK: - Authorization
 
     public var requestAuthorization: @Sendable () async -> AuthorizationStatus = { .notDetermined }
