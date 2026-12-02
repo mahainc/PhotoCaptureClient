@@ -99,6 +99,19 @@
             }
         }
 
+        /// The device's current white-balance gains held inside `1...maxWhiteBalanceGain`. A device that is
+        /// still starting up can report gains outside it, and `temperatureAndTintValues(for:)` raises an
+        /// exception rather than an error for those.
+        private static func validGains(of device: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
+            let gains = device.deviceWhiteBalanceGains
+            let valid = 1...max(device.maxWhiteBalanceGain, 1)
+            return AVCaptureDevice.WhiteBalanceGains(
+                redGain: gains.redGain.clamped(to: valid),
+                greenGain: gains.greenGain.clamped(to: valid),
+                blueGain: gains.blueGain.clamped(to: valid)
+            )
+        }
+
         private static func readings(of device: AVCaptureDevice) -> PhotoCaptureClient.DeviceReadings {
             PhotoCaptureClient.DeviceReadings(
                 exposure: .init(
@@ -108,7 +121,7 @@
                     isManual: device.exposureMode == .custom
                 ),
                 whiteBalance: .init(
-                    kelvin: device.temperatureAndTintValues(for: device.deviceWhiteBalanceGains).temperature,
+                    kelvin: device.temperatureAndTintValues(for: Self.validGains(of: device)).temperature,
                     isManual: device.whiteBalanceMode == .locked
                 ),
                 optics: .init(
@@ -117,6 +130,13 @@
                     torchLevel: device.hasTorch ? device.torchLevel : 0
                 )
             )
+        }
+    }
+
+    extension Float {
+        /// The value held inside `range`.
+        fileprivate func clamped(to range: ClosedRange<Float>) -> Float {
+            min(max(self, range.lowerBound), range.upperBound)
         }
     }
 #endif
