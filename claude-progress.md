@@ -82,7 +82,8 @@
 - Completed: `DeviceReadings` (Exposure/WhiteBalance/Optics) + `ExposureLimits`; interface `readings`, `setISO`, `setShutterDuration`, `exposureLimits`, `setAutoExposure`, `setAutoWhiteBalance`; Live: actor `DeviceReadingsObserver` (KVO 9 key path, gộp 100 ms, theo `currentDevice` qua `uniqueID`), `PhotoCaptureDelegate+ManualExposure`; mock noop/happy/failing + `DeviceReadings.sample`.
 - Verification run: xcodebuild test PhotoCaptureClientTests 11/11 pass; clean-code gate PASS.
 - Baseline fix: Package.resolved update + `.swift-format` shouldGroupImports (xem Known Issues).
-- Next best step: adjust-001 (preview adjustments), rồi device validation qua CAPTUREs.
+- Sau đó: adjust-001 (cc3e13e), fix crash WB virtual camera (0947240), fix crash gain ngoài dải khi đọc kelvin (c181a5e), `Lens`/`setLens` (e9a6562). User xác nhận trên device → controls-002 + adjust-001 passing.
+- Next best step: chọn/chuyển ống kính (ultra-wide, telephoto) khi app cần; detection-005.
 ### Session 003 -- 2026-11-12
 
 - Goal: đưa live Histogram (RGB + Luminance) lên preview, realtime, dùng cho cả chụp ảnh và quay video.
