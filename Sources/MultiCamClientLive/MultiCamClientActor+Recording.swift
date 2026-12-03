@@ -66,8 +66,8 @@
             let comp = compositor
             await MainActor.run {
                 comp?.configureRecordingOutput(size: compositeSize)
-                comp?.onRecordingFrame = { pixelBuffer, time in
-                    pipeline.appendComposedFrame(pixelBuffer, at: time)
+                comp?.onRecordingFrame = { pixelBuffer in
+                    pipeline.appendComposedFrame(pixelBuffer)
                 }
                 comp?.isRecording = true
             }

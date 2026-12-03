@@ -105,7 +105,8 @@ let package = Package(
         .testTarget(
             name: "MultiCamClientTests",
             dependencies: [
-                "MultiCamClient"
+                "MultiCamClient",
+                "MultiCamClientLive",
             ]
         ),
         .testTarget(

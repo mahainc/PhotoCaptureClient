@@ -272,10 +272,7 @@
             }
 
             commandBuffer.addCompletedHandler { _ in
-                callback(
-                    recordedPixelBuffer,
-                    CMTime(value: CMTimeValue(CACurrentMediaTime() * 1000), timescale: 1000)
-                )
+                callback(recordedPixelBuffer)
             }
         }
 

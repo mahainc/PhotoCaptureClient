@@ -13,40 +13,96 @@
 
         // MARK: - Types
 
-        private struct CameraWriter {
+        private static let log = Logger(subsystem: "MultiCamClient", category: "RecordingPipeline")
+
+        /// How often a writer closes a movie fragment, so a crash loses at most this much.
+        private static let movieFragmentInterval = CMTime(value: 1, timescale: 1)
+
+        private struct Writer {
+            let name: String
             let assetWriter: AVAssetWriter
             let videoInput: AVAssetWriterInput
             let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
             let audioInput: AVAssetWriterInput?
-            let cameraID: MultiCamClient.CameraID
-            var started: Bool = false
+            var started = false
+            var lastVideoTime = CMTime.invalid
+
+            /// Starts the session on the first frame, then appends `pixelBuffer` when its time
+            /// moves the track forward (a writer fails on a repeated or earlier timestamp).
+            mutating func appendVideo(
+                _ pixelBuffer: CVPixelBuffer,
+                at time: CMTime
+            ) {
+                guard advances(to: time), startIfNeeded(at: time),
+                    assetWriter.status == .writing,
+                    videoInput.isReadyForMoreMediaData
+                else { return }
+                guard pixelBufferAdaptor.append(pixelBuffer, withPresentationTime: time) else {
+                    logFailure("append failed")
+                    return
+                }
+                lastVideoTime = time
+            }
+
+            func appendAudio(_ sampleBuffer: CMSampleBuffer) {
+                guard started,
+                    assetWriter.status == .writing,
+                    let audioInput,
+                    audioInput.isReadyForMoreMediaData
+                else { return }
+                audioInput.append(sampleBuffer)
+            }
+
+            /// Ends the session one frame after the last video frame and returns the movie,
+            /// or nil when the writer never wrote or failed.
+            func finish() async -> URL? {
+                if assetWriter.status == .writing {
+                    videoInput.markAsFinished()
+                    audioInput?.markAsFinished()
+                    if lastVideoTime.isValid {
+                        assetWriter.endSession(atSourceTime: lastVideoTime + RecordingTimeline.frameStep)
+                    }
+                    await assetWriter.finishWriting()
+                }
+                guard assetWriter.status == .completed else {
+                    logFailure("finished without a movie")
+                    return nil
+                }
+                return assetWriter.outputURL
+            }
+
+            private func advances(to time: CMTime) -> Bool {
+                !lastVideoTime.isValid || time > lastVideoTime
+            }
+
+            private mutating func startIfNeeded(at time: CMTime) -> Bool {
+                guard !started else { return true }
+                guard assetWriter.status == .unknown, assetWriter.startWriting() else {
+                    logFailure("could not start")
+                    return false
+                }
+                assetWriter.startSession(atSourceTime: time)
+                started = true
+                return true
+            }
+
+            private func logFailure(_ event: String) {
+                let status = assetWriter.status.rawValue
+                let cause = assetWriter.error?.localizedDescription ?? "nil"
+                RecordingPipeline.log.error("\(name) \(event): status=\(status), error=\(cause)")
+            }
         }
 
         // MARK: - Thread-safe state
 
-        private struct CombinedWriter {
-            let assetWriter: AVAssetWriter
-            let videoInput: AVAssetWriterInput
-            let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
-            let audioInput: AVAssetWriterInput?
-            var started: Bool = false
-        }
-
         private struct State: @unchecked Sendable {
-            var cameraWriters: [MultiCamClient.CameraID: CameraWriter] = [:]
-            var combinedWriter: CombinedWriter?
+            var cameraWriters: [MultiCamClient.CameraID: Writer] = [:]
+            var combinedWriter: Writer?
             var isRecording: Bool = false
-            var isPaused: Bool = false
+            var timeline = RecordingTimeline()
             var recordingStartDate: Date?
             var pausedDuration: TimeInterval = 0
             var pauseStartDate: Date?
-            /// Accumulated time offset from pauses — subtracted from all frame timestamps
-            /// so the writer sees continuous time with no gaps.
-            var timeOffset: CMTime = .zero
-            /// Timestamp of the last written video frame (before pause).
-            var lastWrittenTime: CMTime = .zero
-            /// Whether we need to recalculate offset on the next frame after resume.
-            var needsOffsetRecalc: Bool = false
         }
 
         private let state = OSAllocatedUnfairLock(initialState: State())
@@ -56,26 +112,25 @@
         }
 
         var isPaused: Bool {
-            state.withLock { $0.isPaused }
+            state.withLock { $0.timeline.isPaused }
         }
 
         func pause() {
             state.withLock { state in
-                guard state.isRecording, !state.isPaused else { return }
-                state.isPaused = true
+                guard state.isRecording, !state.timeline.isPaused else { return }
+                state.timeline.pause()
                 state.pauseStartDate = Date()
             }
         }
 
         func resume() {
             state.withLock { state in
-                guard state.isRecording, state.isPaused else { return }
+                guard state.isRecording, state.timeline.isPaused else { return }
                 if let pauseStart = state.pauseStartDate {
                     state.pausedDuration += Date().timeIntervalSince(pauseStart)
                 }
-                state.isPaused = false
+                state.timeline.resume()
                 state.pauseStartDate = nil
-                state.needsOffsetRecalc = true
             }
         }
 
@@ -87,7 +142,7 @@
             cameraSize: CGSize,
             compositeSize: CGSize
         ) throws {
-            try state.withLock { state in
+            try state.withLockUnchecked { state in
                 guard !state.isRecording else {
                     throw MultiCamClient.Error.recordingAlreadyInProgress
                 }
@@ -97,37 +152,22 @@
 
                 // Per-camera writers use standard camera resolution (matches pixel buffer dimensions)
                 for camera in cameras {
-                    let url = tempDir.appendingPathComponent("multicam-\(camera.rawValue)-\(timestamp).mp4")
-                    let writer = try createVideoWriter(
+                    let url = tempDir.appendingPathComponent("multicam-\(camera.rawValue)-\(timestamp).mov")
+                    state.cameraWriters[camera] = try createVideoWriter(
+                        name: camera.rawValue,
                         url: url,
                         size: cameraSize,
-                        codec: config.videoCodec,
-                        bitRate: config.videoBitRate,
-                        includeAudio: config.includeAudio
-                    )
-                    state.cameraWriters[camera] = CameraWriter(
-                        assetWriter: writer.writer,
-                        videoInput: writer.videoInput,
-                        pixelBufferAdaptor: writer.adaptor,
-                        audioInput: writer.audioInput,
-                        cameraID: camera
+                        config: config
                     )
                 }
 
                 // Combined writer uses compositor output size (matches Metal render target)
-                let combinedURL = tempDir.appendingPathComponent("multicam-combined-\(timestamp).mp4")
-                let combinedBundle = try createVideoWriter(
+                let combinedURL = tempDir.appendingPathComponent("multicam-combined-\(timestamp).mov")
+                state.combinedWriter = try createVideoWriter(
+                    name: "combined",
                     url: combinedURL,
                     size: compositeSize,
-                    codec: config.videoCodec,
-                    bitRate: config.videoBitRate,
-                    includeAudio: config.includeAudio
-                )
-                state.combinedWriter = CombinedWriter(
-                    assetWriter: combinedBundle.writer,
-                    videoInput: combinedBundle.videoInput,
-                    pixelBufferAdaptor: combinedBundle.adaptor,
-                    audioInput: combinedBundle.audioInput
+                    config: config
                 )
 
                 state.isRecording = true
@@ -137,181 +177,90 @@
 
         // MARK: - Append Composed Frame (from Metal compositor)
 
-        func appendComposedFrame(_ pixelBuffer: CVPixelBuffer, at time: CMTime) {
+        /// Appends a composed frame at the time of the newest camera frame it shows, so the
+        /// combined movie shares the capture clock with the audio.
+        func appendComposedFrame(_ pixelBuffer: CVPixelBuffer) {
             state.withLockUnchecked { state in
-                guard state.isRecording, !state.isPaused, var writer = state.combinedWriter else { return }
-
-                // Apply same time offset as video samples
-                let adjustedTime = CMTimeSubtract(time, state.timeOffset)
-
-                if !writer.started {
-                    guard writer.assetWriter.status == .unknown else {
-                        print(
-                            "📹 [RECORDING]: Combined writer already in status=\(writer.assetWriter.status.rawValue), error=\(writer.assetWriter.error?.localizedDescription ?? "nil")"
-                        )
-                        return
-                    }
-                    guard writer.assetWriter.startWriting() else {
-                        print(
-                            "📹 [RECORDING]: Combined writer startWriting failed: \(writer.assetWriter.error?.localizedDescription ?? "unknown")"
-                        )
-                        return
-                    }
-                    writer.assetWriter.startSession(atSourceTime: adjustedTime)
-                    writer.started = true
-                    state.combinedWriter = writer
-                }
-
-                guard writer.assetWriter.status == .writing,
-                    writer.videoInput.isReadyForMoreMediaData
-                else { return }
-
-                if !writer.pixelBufferAdaptor.append(pixelBuffer, withPresentationTime: adjustedTime) {
-                    print(
-                        "📹 [RECORDING]: combined append failed, status=\(writer.assetWriter.status.rawValue), error=\(writer.assetWriter.error?.localizedDescription ?? "nil")"
-                    )
-                }
+                guard state.isRecording, let time = state.timeline.composedFrameTime else { return }
+                state.combinedWriter?.appendVideo(pixelBuffer, at: time)
             }
         }
 
         // MARK: - Append Samples (synchronous — called from delegate queue)
 
-        func appendVideoSample(_ sampleBuffer: CMSampleBuffer, for camera: MultiCamClient.CameraID) {
+        func appendVideoSample(
+            _ sampleBuffer: CMSampleBuffer,
+            for camera: MultiCamClient.CameraID
+        ) {
             state.withLockUnchecked { state in
-                guard state.isRecording, !state.isPaused, var writer = state.cameraWriters[camera] else { return }
-
-                let rawTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-
-                // After resume: recalculate time offset from gap
-                if state.needsOffsetRecalc {
-                    let gap = CMTimeSubtract(rawTime, state.lastWrittenTime)
-                    state.timeOffset = CMTimeAdd(state.timeOffset, gap)
-                    state.needsOffsetRecalc = false
-                }
-
-                // Adjust timestamp to remove paused gaps
-                let time = CMTimeSubtract(rawTime, state.timeOffset)
-
-                if !writer.started {
-                    guard writer.assetWriter.status == .unknown else {
-                        print(
-                            "📹 [RECORDING]: writer \(camera.rawValue) already in status=\(writer.assetWriter.status.rawValue), error=\(writer.assetWriter.error?.localizedDescription ?? "nil")"
-                        )
-                        return
-                    }
-                    guard writer.assetWriter.startWriting() else {
-                        print(
-                            "📹 [RECORDING]: startWriting failed for \(camera.rawValue): \(writer.assetWriter.error?.localizedDescription ?? "unknown")"
-                        )
-                        return
-                    }
-                    writer.assetWriter.startSession(atSourceTime: time)
-                    writer.started = true
-                    state.cameraWriters[camera] = writer
-                }
-
-                guard writer.assetWriter.status == .writing,
-                    writer.videoInput.isReadyForMoreMediaData,
-                    let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
-                else { return }
-
-                if !writer.pixelBufferAdaptor.append(pixelBuffer, withPresentationTime: time) {
-                    print(
-                        "📹 [RECORDING]: append failed for \(camera.rawValue), status=\(writer.assetWriter.status.rawValue), error=\(writer.assetWriter.error?.localizedDescription ?? "nil")"
+                guard state.isRecording,
+                    state.cameraWriters[camera] != nil,
+                    let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+                    let time = state.timeline.recordVideoFrame(
+                        capturedAt: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
                     )
-                }
-                state.lastWrittenTime = rawTime
+                else { return }
+                state.cameraWriters[camera]?.appendVideo(pixelBuffer, at: time)
             }
         }
 
         func appendAudioSample(_ sampleBuffer: CMSampleBuffer) {
             state.withLockUnchecked { state in
-                guard state.isRecording, !state.isPaused else { return }
-                // Feed per-camera writers
-                for (_, writer) in state.cameraWriters {
-                    guard writer.started,
-                        writer.assetWriter.status == .writing,
-                        let audioInput = writer.audioInput,
-                        audioInput.isReadyForMoreMediaData
-                    else { continue }
-                    audioInput.append(sampleBuffer)
+                guard state.isRecording,
+                    let shift = state.timeline.audioShift(
+                        capturedAt: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                    ),
+                    let shifted = Self.shifted(sampleBuffer, back: shift)
+                else { return }
+                for writer in state.cameraWriters.values {
+                    writer.appendAudio(shifted)
                 }
-                // Feed combined writer
-                if let writer = state.combinedWriter,
-                    writer.started,
-                    writer.assetWriter.status == .writing,
-                    let audioInput = writer.audioInput,
-                    audioInput.isReadyForMoreMediaData
-                {
-                    audioInput.append(sampleBuffer)
+                state.combinedWriter?.appendAudio(shifted)
+            }
+        }
+
+        /// A copy of `sampleBuffer` with every timestamp moved back by `shift`, or nil (logged)
+        /// when Core Media cannot retime it.
+        private static func shifted(
+            _ sampleBuffer: CMSampleBuffer,
+            back shift: CMTime
+        ) -> CMSampleBuffer? {
+            guard shift != .zero else { return sampleBuffer }
+            do {
+                let timings = try sampleBuffer.sampleTimingInfos().map { timing in
+                    var moved = timing
+                    moved.presentationTimeStamp = timing.presentationTimeStamp - shift
+                    if timing.decodeTimeStamp.isValid {
+                        moved.decodeTimeStamp = timing.decodeTimeStamp - shift
+                    }
+                    return moved
                 }
+                return try CMSampleBuffer(copying: sampleBuffer, withNewTiming: timings)
+            } catch {
+                log.error("audio sample dropped, retiming failed: \(error.localizedDescription)")
+                return nil
             }
         }
 
         // MARK: - Stop Recording
 
         func stopRecording() async throws -> MultiCamClient.RecordingResult {
-            // Snapshot and clear state synchronously
-            let (writers, combined, duration) = state.withLock {
-                state -> ([CameraWriter], CombinedWriter?, TimeInterval) in
-                guard state.isRecording else { return ([], nil, 0) }
-                state.isRecording = false
-                state.isPaused = false
-                var totalPaused = state.pausedDuration
-                if let pauseStart = state.pauseStartDate {
-                    totalPaused += Date().timeIntervalSince(pauseStart)
-                }
-                let d = -(state.recordingStartDate?.timeIntervalSinceNow ?? 0) - totalPaused
-                let w = Array(state.cameraWriters.values)
-                let c = state.combinedWriter
-                state.cameraWriters.removeAll()
-                state.combinedWriter = nil
-                state.recordingStartDate = nil
-                state.pausedDuration = 0
-                state.pauseStartDate = nil
-                state.timeOffset = .zero
-                state.lastWrittenTime = .zero
-                state.needsOffsetRecalc = false
-                return (w, c, max(0, d))
-            }
-
+            let (writers, combined, duration) = endRecording()
             guard !writers.isEmpty else {
                 throw MultiCamClient.Error.recordingNotInProgress
             }
 
             // Finish all writers asynchronously (no lock held)
             var individualURLs: [MultiCamClient.CameraID: URL] = [:]
-
-            for writer in writers {
-                if writer.assetWriter.status == .writing {
-                    writer.videoInput.markAsFinished()
-                    writer.audioInput?.markAsFinished()
-                    await writer.assetWriter.finishWriting()
-                }
-                if writer.assetWriter.status == .completed {
-                    individualURLs[writer.cameraID] = writer.assetWriter.outputURL
-                } else {
-                    print(
-                        "📹 [RECORDING]: writer \(writer.cameraID.rawValue) finished with status=\(writer.assetWriter.status.rawValue), started=\(writer.started), error=\(writer.assetWriter.error?.localizedDescription ?? "nil")"
-                    )
-                }
+            for (camera, writer) in writers {
+                individualURLs[camera] = await writer.finish()
             }
+            let combinedURL = await combined?.finish()
 
-            // Finish combined writer
-            var combinedURL: URL?
-            if let cw = combined {
-                if cw.assetWriter.status == .writing {
-                    cw.videoInput.markAsFinished()
-                    cw.audioInput?.markAsFinished()
-                    await cw.assetWriter.finishWriting()
-                }
-                if cw.assetWriter.status == .completed {
-                    combinedURL = cw.assetWriter.outputURL
-                } else {
-                    print(
-                        "📹 [RECORDING]: combined writer finished with status=\(cw.assetWriter.status.rawValue), started=\(cw.started), error=\(cw.assetWriter.error?.localizedDescription ?? "nil")"
-                    )
-                }
+            let wroteAnyMovie = combinedURL != nil || !individualURLs.isEmpty
+            guard wroteAnyMovie else {
+                let cause = (combined?.assetWriter.error ?? writers.values.first?.assetWriter.error)
+                throw MultiCamClient.Error.recordingFailed(cause?.localizedDescription ?? "no frames were written")
             }
 
             return MultiCamClient.RecordingResult(
@@ -322,26 +271,34 @@
             )
         }
 
-        // MARK: - Helpers
-
-        private struct WriterBundle {
-            let writer: AVAssetWriter
-            let videoInput: AVAssetWriterInput
-            let adaptor: AVAssetWriterInputPixelBufferAdaptor
-            let audioInput: AVAssetWriterInput?
+        /// Clears the recording state and hands back its writers and the unpaused duration.
+        private func endRecording() -> ([MultiCamClient.CameraID: Writer], Writer?, TimeInterval) {
+            state.withLockUnchecked { state in
+                guard state.isRecording else { return ([:], nil, 0) }
+                var totalPaused = state.pausedDuration
+                if let pauseStart = state.pauseStartDate {
+                    totalPaused += Date().timeIntervalSince(pauseStart)
+                }
+                let elapsed = -(state.recordingStartDate?.timeIntervalSinceNow ?? 0) - totalPaused
+                let snapshot = (state.cameraWriters, state.combinedWriter, max(0, elapsed))
+                state = State()
+                return snapshot
+            }
         }
 
+        // MARK: - Helpers
+
         private func createVideoWriter(
+            name: String,
             url: URL,
             size: CGSize,
-            codec: MultiCamClient.VideoCodec,
-            bitRate: Int,
-            includeAudio: Bool = true
-        ) throws -> WriterBundle {
+            config: MultiCamClient.RecordingConfiguration
+        ) throws -> Writer {
             try? FileManager.default.removeItem(at: url)
 
-            let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-            let avCodec: AVVideoCodecType = codec == .hevc ? .hevc : .h264
+            let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+            writer.movieFragmentInterval = Self.movieFragmentInterval
+            let avCodec: AVVideoCodecType = config.videoCodec == .hevc ? .hevc : .h264
 
             // H.264/HEVC require even dimensions — enforce at writer level as a safety net
             let width = Int(size.width) + (Int(size.width) % 2)
@@ -352,7 +309,7 @@
                 AVVideoWidthKey: width,
                 AVVideoHeightKey: height,
                 AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: bitRate,
+                    AVVideoAverageBitRateKey: config.videoBitRate,
                     AVVideoExpectedSourceFrameRateKey: 30,
                 ],
             ]
@@ -372,7 +329,7 @@
             writer.add(videoInput)
 
             var audioInput: AVAssetWriterInput?
-            if includeAudio {
+            if config.includeAudio {
                 let audioSettings: [String: Any] = [
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVSampleRateKey: 44100,
@@ -385,7 +342,13 @@
                 audioInput = aInput
             }
 
-            return WriterBundle(writer: writer, videoInput: videoInput, adaptor: adaptor, audioInput: audioInput)
+            return Writer(
+                name: name,
+                assetWriter: writer,
+                videoInput: videoInput,
+                pixelBufferAdaptor: adaptor,
+                audioInput: audioInput
+            )
         }
     }
 #endif

@@ -106,7 +106,7 @@
         // MARK: - Recording Offscreen
 
         /// Callback for recording pipeline — receives composited frame synchronously.
-        var onRecordingFrame: ((_ pixelBuffer: CVPixelBuffer, _ time: CMTime) -> Void)?
+        var onRecordingFrame: ((_ pixelBuffer: CVPixelBuffer) -> Void)?
         var recordingPixelBufferPool: CVPixelBufferPool?
         private var recordingOutputSize: CGSize = .zero
         var recordingTextureCache: CVMetalTextureCache?
