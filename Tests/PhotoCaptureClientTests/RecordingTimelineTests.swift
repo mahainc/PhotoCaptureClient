@@ -2,7 +2,7 @@
     import CoreMedia
     import Testing
 
-    @testable import MultiCamClientLive
+    import PhotoCaptureClient
 
     @Suite("RecordingTimeline")
     struct RecordingTimelineTests {

@@ -3,11 +3,11 @@
 
     /// Maps capture-clock timestamps onto a recording's own timeline, with every paused span
     /// cut out, so video, audio and composed frames stay in sync across pause and resume.
-    struct RecordingTimeline: Sendable, Equatable {
+    public struct RecordingTimeline: Sendable, Equatable {
         /// One frame at the default rate: the gap a resume leaves and the last frame's length.
-        static let frameStep = CMTime(value: 1, timescale: 30)
+        public static let frameStep = CMTime(value: 1, timescale: 30)
 
-        private(set) var isPaused = false
+        public private(set) var isPaused = false
         /// The total paused time, subtracted from every capture timestamp.
         private var offset = CMTime.zero
         private var latestVideoCapture = CMTime.invalid
@@ -15,11 +15,13 @@
         private var segmentStart = CMTime.zero
         private var isAwaitingResumedVideo = false
 
-        mutating func pause() {
+        public init() {}
+
+        public mutating func pause() {
             isPaused = true
         }
 
-        mutating func resume() {
+        public mutating func resume() {
             guard isPaused else { return }
             isPaused = false
             isAwaitingResumedVideo = true
@@ -27,7 +29,7 @@
 
         /// Records a video frame and returns its recording time, or nil while paused. The first
         /// frame after a resume lands one `frameStep` after the last frame before the pause.
-        mutating func recordVideoFrame(capturedAt captureTime: CMTime) -> CMTime? {
+        public mutating func recordVideoFrame(capturedAt captureTime: CMTime) -> CMTime? {
             guard !isPaused else { return nil }
             if isAwaitingResumedVideo {
                 closePausedGap(resumingAt: captureTime)
@@ -40,13 +42,13 @@
 
         /// How far back an audio sample's timestamps move onto the recording's timeline; nil
         /// (drop it) while paused or before the first video frame of the current segment.
-        func audioShift(capturedAt captureTime: CMTime) -> CMTime? {
+        public func audioShift(capturedAt captureTime: CMTime) -> CMTime? {
             guard isTakingSamples, captureTime >= segmentStart else { return nil }
             return offset
         }
 
         /// The recording time of the newest video frame, which a composed frame shows.
-        var composedFrameTime: CMTime? {
+        public var composedFrameTime: CMTime? {
             guard isTakingSamples, latestVideoCapture.isValid else { return nil }
             return latestVideoCapture - offset
         }
@@ -66,6 +68,23 @@
             segmentStart = captureTime
             guard latestVideoCapture.isValid else { return }
             offset = offset + (captureTime - latestVideoCapture - Self.frameStep)
+        }
+    }
+
+    extension CMSampleBuffer {
+        /// A copy with every timestamp moved back by `shift`, onto a recording's timeline; `self` when
+        /// `shift` is zero. Throws when Core Media cannot retime it.
+        public func shiftedBack(by shift: CMTime) throws -> CMSampleBuffer {
+            guard shift != .zero else { return self }
+            let timings = try sampleTimingInfos().map { timing in
+                var moved = timing
+                moved.presentationTimeStamp = timing.presentationTimeStamp - shift
+                if timing.decodeTimeStamp.isValid {
+                    moved.decodeTimeStamp = timing.decodeTimeStamp - shift
+                }
+                return moved
+            }
+            return try CMSampleBuffer(copying: self, withNewTiming: timings)
         }
     }
 #endif

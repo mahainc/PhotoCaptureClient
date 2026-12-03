@@ -49,6 +49,13 @@ public struct PhotoCaptureClient: Sendable {
     /// End the movie `recordMovie` is recording; no-op when none is.
     public var stopRecording: @Sendable () async -> Void = {}
 
+    /// Hold the movie `recordMovie` is recording; the span until `resumeRecording` is left out of it,
+    /// sound included. No-op when none is recording.
+    public var pauseRecording: @Sendable () async -> Void = {}
+
+    /// Carry on a movie `pauseRecording` held, straight after its last frame. No-op when none is recording.
+    public var resumeRecording: @Sendable () async -> Void = {}
+
     /// How video mode records: resolution, aspect ratio, codec, stabilization, HDR and sound, each the
     /// nearest the hardware offers. Kept until changed, and applied straight away while in video mode,
     /// which resets the frame rate to the new format's default.

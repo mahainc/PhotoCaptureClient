@@ -177,6 +177,16 @@ actor PhotoCaptureClientActor {
         delegate.stopRecording()
     }
 
+    func pauseRecording() {
+        logger("Pausing movie recording")
+        delegate.pauseRecording()
+    }
+
+    func resumeRecording() {
+        logger("Resuming movie recording")
+        delegate.resumeRecording()
+    }
+
     func setVideoSettings(_ settings: PhotoCaptureClient.VideoSettings) {
         logger("Setting video settings \(settings)")
         delegate.setVideoSettings(settings)

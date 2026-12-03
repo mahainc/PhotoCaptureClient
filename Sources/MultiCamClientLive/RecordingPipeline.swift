@@ -4,6 +4,7 @@
     import CoreVideo
     import Foundation
     import MultiCamClient
+    import PhotoCaptureClient
     import os
 
     /// Manages AVAssetWriter instances for multi-camera video recording.
@@ -225,17 +226,8 @@
             _ sampleBuffer: CMSampleBuffer,
             back shift: CMTime
         ) -> CMSampleBuffer? {
-            guard shift != .zero else { return sampleBuffer }
             do {
-                let timings = try sampleBuffer.sampleTimingInfos().map { timing in
-                    var moved = timing
-                    moved.presentationTimeStamp = timing.presentationTimeStamp - shift
-                    if timing.decodeTimeStamp.isValid {
-                        moved.decodeTimeStamp = timing.decodeTimeStamp - shift
-                    }
-                    return moved
-                }
-                return try CMSampleBuffer(copying: sampleBuffer, withNewTiming: timings)
+                return try sampleBuffer.shiftedBack(by: shift)
             } catch {
                 log.error("audio sample dropped, retiming failed: \(error.localizedDescription)")
                 return nil

@@ -57,11 +57,14 @@
         /// dropped, so held camera buffers never starve the preview.
         private let queuedFrames = OSAllocatedUnfairLock(initialState: 0)
         private static let maximumQueuedFrames = 3
+        private static let log = Logger(subsystem: "PhotoCaptureClient", category: "MovieWriter")
 
         // Owned by `queue`.
         private var videoTrack: VideoTrack?
         private var audioInput: AVAssetWriterInput?
         private var isFinishing = false
+        /// Cuts paused spans out of the movie, so it plays on without a gap where recording paused.
+        private var timeline = RecordingTimeline()
 
         init(
             recipe: Recipe,
@@ -93,6 +96,16 @@
             queue.async { [self] in write(audio: sample.buffer) }
         }
 
+        /// Drop every buffer from now until `resume`; the movie skips the paused span.
+        func pause() {
+            queue.async { [self] in timeline.pause() }
+        }
+
+        /// Take buffers again after `pause`, carrying on from the last frame written.
+        func resume() {
+            queue.async { [self] in timeline.resume() }
+        }
+
         /// Stop taking buffers and close the file after the ones already queued; `completion` gets the movie,
         /// or why there is none.
         func finish(_ completion: @escaping @Sendable (Result<URL, any Error>) -> Void) {
@@ -114,9 +127,11 @@
         // MARK: - Writing (on `queue`)
 
         private func write(video sampleBuffer: CMSampleBuffer) {
-            guard !isFinishing, let frame = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            guard let track = videoTrack ?? startWriting(sizedFor: frame, at: time),
+            let captureTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            guard !isFinishing,
+                let frame = CMSampleBufferGetImageBuffer(sampleBuffer),
+                let time = timeline.recordVideoFrame(capturedAt: captureTime),
+                let track = videoTrack ?? startWriting(sizedFor: frame, at: time),
                 track.takes(frame),
                 track.input.isReadyForMoreMediaData,
                 let output = track.makeOutputBuffer(),
@@ -132,8 +147,20 @@
         }
 
         private func write(audio sampleBuffer: CMSampleBuffer) {
-            guard !isFinishing, videoTrack != nil, let audioInput, audioInput.isReadyForMoreMediaData else { return }
-            audioInput.append(sampleBuffer)
+            let captureTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            guard !isFinishing,
+                videoTrack != nil,
+                let audioInput,
+                audioInput.isReadyForMoreMediaData,
+                let shift = timeline.audioShift(capturedAt: captureTime)
+            else {
+                return
+            }
+            do {
+                audioInput.append(try sampleBuffer.shiftedBack(by: shift))
+            } catch {
+                Self.log.error("Sound dropped, retiming failed: \(error.localizedDescription)")
+            }
         }
 
         /// Add the inputs sized for the first camera frame and start the file at `time`; `nil` when the

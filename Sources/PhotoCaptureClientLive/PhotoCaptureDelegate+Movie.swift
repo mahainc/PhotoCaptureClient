@@ -76,6 +76,16 @@ extension PhotoCaptureDelegate {
         recording.writer.finish { result in recording.continuation.resume(with: result) }
     }
 
+    /// Hold the movie being recorded, leaving the paused span out of it; no-op when nothing is recording.
+    func pauseRecording() {
+        movieRecording.withLock { $0?.writer }?.pause()
+    }
+
+    /// Carry on recording a movie `pauseRecording` held; no-op when nothing is recording.
+    func resumeRecording() {
+        movieRecording.withLock { $0?.writer }?.resume()
+    }
+
     /// Make `recording` the one the capture queues feed; throws when another is already recording.
     private func begin(_ recording: MovieRecording) throws {
         let isFirst = movieRecording.withLock { current in
