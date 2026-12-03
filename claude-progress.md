@@ -78,6 +78,15 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+### 2026-12-03 · session-007 · unverified · Video settings: resolution, aspect ratio, codec, stabilization, HDR, sound
+**`setVideoSettings(VideoSettings)` says how video mode records; every field is best effort on the hardware at hand.**
+- Format: the tallest format of the asked shape (16:9 or 4:3) at or below the target height (720, 1080, 2160 or 3024 rows) that reaches 30 fps, then HDR-capable when asked, then unbinned. With no such format the `.high` preset stays.
+- Codec goes on the movie connection when `availableVideoCodecTypes` offers it. Stabilization falls back Cinematic → Standard → Off. HDR is set only on a format that supports it, because setting it elsewhere raises an exception.
+- Sound: the microphone is attached or removed to match `recordsAudio`. Settings survive mode switches, camera switches and restarts; a camera switch in video mode re-applies them.
+- PhotoCaptureClientTests now links PhotoCaptureClientLive, for 4 new tests (target heights, aspect matching, stabilization fallback, codec mapping).
+Evidence: PhotoCaptureClientTests 14 + 4 and MultiCamClientTests 22 on the iOS simulator; both Live targets compile; clean-code CC=PASS.
+Bound: format choice is not tested against real `AVCaptureDevice.Format`s (they cannot be built in a test), and nothing has run on a device.
+
 ### 2026-12-02 · session-006 · unverified · Movie recording added; MultiCam pause/resume keeps a gap-free timeline
 **CAPTUREs' video mode needed real recording; the client can now switch the session to video and record a movie with sound.**
 - New endpoints: `setVideoMode(Bool)`, `recordMovie(rotationAngle) -> URL` (returns when the recording ends; the caller owns the file) and `stopRecording()`.
@@ -118,16 +127,3 @@ Next: give RAW+processed capture a look-baked companion if the app asks for it.
 - **BREAKING API**: `MultiCamClient.setPiPBorder(width:r:g:b:)` → `setPiPBorder(width:color:)` (gom r/g/b thành `SIMD4<Float>`, có alpha thật — sửa luôn C2 doc mismatch). App tiêu thụ (Lensy) phải cập nhật call site khi bump version.
 - Known risks: histogram-001 chưa validate trên device; MultiCam feed histogram = fullscreen/primary camera (chưa chọn được camera khác); setPiPBorder breaking → cần cập nhật Lensy.
 - Next best step: user validate histogram-001 trên device → mark passing.
-
-### Session 002 -- 2026-10-06
-
-- Goal: implement gestures-001 (pinch-to-zoom + tap-to-focus trên preview)
-- Completed: wire gesture vào MetalPreviewRenderer + actor + delegate theo docs/zoom-focus-gestures-design.md. Pinch → AVFoundation `videoZoomFactor` clamp (không throw); tap → focus + auto-expose; switch camera reset zoom tracking. Không đổi public API.
-- Verification run: baseline `xcode-build --platform ios` PASS; probe `xcode-build --platform ios` BUILD SUCCEEDED (0 lỗi). `swift-test` KHÔNG chạy được (gap baseline macOS — xem Known Issues). Level 3 (device manual) chưa chạy — cần user.
-- Evidence recorded: xem feature_list.json gestures-001.evidence.
-- Commit: (chưa commit — chờ user duyệt commit)
-- Files updated (gestures-001): Sources/PhotoCaptureClientLive/MetalPreviewRenderer.swift, Sources/PhotoCaptureClientLive/Actor.swift (swift-format normalize); feature_list.json.
-- Thêm (theo yêu cầu user): bỏ hết macOS → iOS-only. Sửa Package.swift + PhotoCaptureClient/{Interface,Models,Mocks}, MultiCamClient/{Interface,Models,Mocks}, PhotoCaptureClientLive/Actor, MultiCamClientLive/Live. Pure deletion nhánh `#else` macOS. `xcode-build --platform ios` BUILD SUCCEEDED. grep macOS = 0.
-- clean-code: check chạy; code gestures mới 0 tier-A; gate BYPASS (nợ tier-A toàn pre-existing, hoãn tới tích hợp). Bỏ-macOS là pure-deletion, không thêm finding.
-- Known risks: gestures-001 chưa validate trên device; SourceKit editor báo đỏ theo macOS (nhiễu, iOS xanh); level-2 unit test cần scheme iOS.
-- Next best step: user validate gestures-001 trên thiết bị → mark passing; rồi detection-005.

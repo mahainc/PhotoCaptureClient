@@ -112,7 +112,8 @@ let package = Package(
         .testTarget(
             name: "PhotoCaptureClientTests",
             dependencies: [
-                "PhotoCaptureClient"
+                "PhotoCaptureClient",
+                "PhotoCaptureClientLive",
             ]
         ),
         .testTarget(

@@ -5,8 +5,8 @@ import PhotoCaptureClient
 // MARK: - Video Mode
 
 extension PhotoCaptureDelegate {
-    /// Switch to video: the `.high` (16:9) preset, the movie output and the microphone. Depth goes, since
-    /// no format carries it beside a movie recording.
+    /// Switch to video: the movie output on the format `videoSettings` asks for. Depth goes, since no
+    /// format carries it beside a movie recording.
     func enterVideoMode() throws {
         isVideoMode = true
         guard let session = captureSession else { return }
@@ -27,8 +27,9 @@ extension PhotoCaptureDelegate {
         session.commitConfiguration()
     }
 
-    /// Set `session` up for movies inside its open configuration: depth off, the `.high` preset, the movie
-    /// output and the microphone on.
+    /// Set `session` up for movies inside its open configuration: depth off, the movie output on, then
+    /// `videoSettings` (format, microphone, codec, stabilization). The `.high` preset stays when no
+    /// format has the asked shape.
     func configureMovieCapture(on session: AVCaptureSession) throws {
         guard movieOutput == nil else { return }
         detachDepthOutput(from: session)
@@ -41,37 +42,15 @@ extension PhotoCaptureDelegate {
         }
         session.addOutput(output)
         movieOutput = output
-        attachMicrophone(to: session)
-    }
-
-    /// Add the microphone so movies have sound; without one, or without access to it, they record silent.
-    private func attachMicrophone(to session: AVCaptureSession) {
-        guard let microphone = AVCaptureDevice.default(for: .audio) else {
-            onLog?("No microphone; movies record without sound")
-            return
-        }
-        do {
-            let input = try AVCaptureDeviceInput(device: microphone)
-            guard session.canAddInput(input) else {
-                onLog?("The session refused the microphone; movies record without sound")
-                return
-            }
-            session.addInput(input)
-            audioInput = input
-        } catch {
-            onLog?("Microphone unavailable (\(error.localizedDescription)); movies record without sound")
-        }
+        applyVideoSettings(on: session)
     }
 
     private func detachMovieOutputs(from session: AVCaptureSession) {
         if let movieOutput {
             session.removeOutput(movieOutput)
         }
-        if let audioInput {
-            session.removeInput(audioInput)
-        }
         movieOutput = nil
-        audioInput = nil
+        detachMicrophone(from: session)
     }
 }
 

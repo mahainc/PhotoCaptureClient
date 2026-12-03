@@ -113,6 +113,8 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
     var audioInput: AVCaptureDeviceInput?
     /// Whether the session carries the movie output. Outlives `teardown`, so a restart keeps the mode.
     var isVideoMode = false
+    /// How video mode records; kept across mode switches, camera switches and restarts.
+    var videoSettings = PhotoCaptureClient.VideoSettings()
     /// Resumed with the movie's file once the recording `recordMovie` started has finished.
     var movieContinuation: CheckedContinuation<URL, any Swift.Error>?
     /// Which back camera `configureSession` / `switchCamera` pick.

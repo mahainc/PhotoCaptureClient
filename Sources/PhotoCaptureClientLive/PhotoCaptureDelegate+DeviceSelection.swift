@@ -357,7 +357,7 @@ extension PhotoCaptureDelegate {
         // Stale depth from the previous device must not be sampled against the new device's frames.
         latestDepthMap = nil
         // Re-establish (or tear down) depth for the new device while still inside the configuration.
-        // Video mode runs without depth on the `.high` preset's own format.
+        // Video mode runs without depth; its format is chosen below, once the new device is current.
         if !isVideoMode {
             configureDepth(session: session, device: newDevice)
         }
@@ -367,6 +367,8 @@ extension PhotoCaptureDelegate {
         self.currentDevice = newDevice
         self.currentInput = newInput
 
+        // The new camera starts on its own format; put it on the one video mode asks for.
+        setVideoSettings(videoSettings)
         applyConnectionOrientation(position: position)
     }
 

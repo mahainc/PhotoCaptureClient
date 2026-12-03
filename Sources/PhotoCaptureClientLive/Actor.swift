@@ -153,6 +153,11 @@ actor PhotoCaptureClientActor {
         delegate.stopRecording()
     }
 
+    func setVideoSettings(_ settings: PhotoCaptureClient.VideoSettings) {
+        logger("Setting video settings \(settings)")
+        delegate.setVideoSettings(settings)
+    }
+
     // MARK: - Camera Control
 
     func switchCamera(to position: PhotoCaptureClient.CameraPosition) async throws {

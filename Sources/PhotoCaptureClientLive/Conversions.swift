@@ -33,6 +33,26 @@ extension PhotoCaptureClient.QualityPrioritization {
     }
 }
 
+extension PhotoCaptureClient.VideoCodec {
+    var avCodecType: AVVideoCodecType {
+        switch self {
+            case .hevc: .hevc
+            case .h264: .h264
+        }
+    }
+}
+
+extension PhotoCaptureClient.VideoStabilization {
+    /// The modes that serve this choice, strongest first, ending at Off, which every format offers.
+    var avStabilizationModesByPreference: [AVCaptureVideoStabilizationMode] {
+        switch self {
+            case .off: [.off]
+            case .standard: [.standard, .off]
+            case .cinematic: [.cinematic, .standard, .off]
+        }
+    }
+}
+
 extension AVAuthorizationStatus {
     static func from(_ status: AVAuthorizationStatus) -> PhotoCaptureClient.AuthorizationStatus {
         switch status {
