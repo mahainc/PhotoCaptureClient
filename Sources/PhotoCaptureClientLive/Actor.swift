@@ -158,6 +158,10 @@ actor PhotoCaptureClientActor {
         delegate.setVideoSettings(settings)
     }
 
+    func activeCapture() -> PhotoCaptureClient.ActiveCapture? {
+        delegate.activeCapture()
+    }
+
     // MARK: - Camera Control
 
     func switchCamera(to position: PhotoCaptureClient.CameraPosition) async throws {

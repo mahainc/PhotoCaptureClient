@@ -21,13 +21,13 @@
         @Test("A shape matches only frames of exactly that ratio")
         func aspectRatioMatchesExactShapes() {
             #expect(
-                PhotoCaptureClient.VideoAspectRatio.widescreen.matches(CMVideoDimensions(width: 1920, height: 1080))
+                PhotoCaptureClient.VideoAspectRatio.widescreen.matches(width: 1920, height: 1080)
             )
             #expect(
-                !PhotoCaptureClient.VideoAspectRatio.widescreen.matches(CMVideoDimensions(width: 1440, height: 1080))
+                !PhotoCaptureClient.VideoAspectRatio.widescreen.matches(width: 1440, height: 1080)
             )
-            #expect(PhotoCaptureClient.VideoAspectRatio.standard.matches(CMVideoDimensions(width: 4032, height: 3024)))
-            #expect(!PhotoCaptureClient.VideoAspectRatio.standard.matches(CMVideoDimensions(width: 3840, height: 2160)))
+            #expect(PhotoCaptureClient.VideoAspectRatio.standard.matches(width: 4032, height: 3024))
+            #expect(!PhotoCaptureClient.VideoAspectRatio.standard.matches(width: 3840, height: 2160))
         }
 
         @Test("Stabilization falls back to the next weaker mode, ending at Off")
@@ -41,6 +41,15 @@
                 PhotoCaptureClient.VideoStabilization.standard.avStabilizationModesByPreference == [.standard, .off]
             )
             #expect(PhotoCaptureClient.VideoStabilization.off.avStabilizationModesByPreference == [.off])
+        }
+
+        @Test("AVFoundation's codecs and stabilization modes read back as the client's")
+        func avFoundationValuesReadBack() {
+            #expect(PhotoCaptureClient.VideoCodec(avCodecType: .hevc) == .hevc)
+            #expect(PhotoCaptureClient.VideoCodec(avCodecType: .proRes422) == nil)
+            #expect(PhotoCaptureClient.VideoStabilization(avMode: .cinematicExtended) == .cinematic)
+            #expect(PhotoCaptureClient.VideoStabilization(avMode: .standard) == .standard)
+            #expect(PhotoCaptureClient.VideoStabilization(avMode: .auto) == .off)
         }
 
         @Test("Each codec maps onto its AVFoundation type")

@@ -49,6 +49,10 @@ public struct PhotoCaptureClient: Sendable {
     /// which resets the frame rate to the new format's default.
     public var setVideoSettings: @Sendable (_ settings: VideoSettings) async -> Void = { _ in }
 
+    /// What the camera runs now — format size, frame rate, HDR, and in video mode stabilization, codec and
+    /// sound — so a caller can tell a request the hardware could not meet. `nil` before a session has a device.
+    public var activeCapture: @Sendable () async -> ActiveCapture? = { nil }
+
     // MARK: - Camera Control
 
     public var switchCamera: @Sendable (_ position: CameraPosition) async throws -> Void

@@ -42,7 +42,27 @@ extension PhotoCaptureClient.VideoCodec {
     }
 }
 
+extension PhotoCaptureClient.VideoCodec {
+    /// The codec `avCodecType` stands for; `nil` for one this client does not name (ProRes, JPEG).
+    init?(avCodecType: AVVideoCodecType) {
+        switch avCodecType {
+            case .hevc: self = .hevc
+            case .h264: self = .h264
+            default: return nil
+        }
+    }
+}
+
 extension PhotoCaptureClient.VideoStabilization {
+    /// The choice `avMode` serves; every cinematic flavour reads as Cinematic, anything unnamed as Off.
+    init(avMode: AVCaptureVideoStabilizationMode) {
+        switch avMode {
+            case .standard: self = .standard
+            case .cinematic, .cinematicExtended, .cinematicExtendedEnhanced: self = .cinematic
+            default: self = .off
+        }
+    }
+
     /// The modes that serve this choice, strongest first, ending at Off, which every format offers.
     var avStabilizationModesByPreference: [AVCaptureVideoStabilizationMode] {
         switch self {

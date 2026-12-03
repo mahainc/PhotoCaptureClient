@@ -92,19 +92,38 @@
             device.unlockForConfiguration()
         }
 
-        /// Run the camera at `framesPerSecond`. A no-op when the active format cannot run at that rate.
+        /// Run the camera at `framesPerSecond`, remembered for later formats. In video mode a format that
+        /// cannot reach it is swapped for the nearest one that can; otherwise the rate stays as it was
+        /// (`activeCapture` reports what runs).
         func setFrameRate(_ framesPerSecond: Int) throws {
+            requestedFrameRate = framesPerSecond
             let device = try activeDevice()
-            let rate = Double(framesPerSecond)
-            let isSupported = device.activeFormat.videoSupportedFrameRateRanges.contains {
-                $0.minFrameRate <= rate && rate <= $0.maxFrameRate
+            if isVideoMode, !Self.format(device.activeFormat, runsAt: framesPerSecond) {
+                setVideoSettings(videoSettings)
             }
-            guard isSupported else { return }
-            let frameDuration = CMTime(value: 1, timescale: CMTimeScale(framesPerSecond))
+            guard Self.format(device.activeFormat, runsAt: framesPerSecond) else { return }
             try device.lockForConfiguration()
+            Self.run(device, at: framesPerSecond)
+            device.unlockForConfiguration()
+        }
+
+        /// Whether `format` can run at `framesPerSecond`.
+        static func format(
+            _ format: AVCaptureDevice.Format,
+            runsAt framesPerSecond: Int
+        ) -> Bool {
+            let rate = Double(framesPerSecond)
+            return format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= rate && rate <= $0.maxFrameRate }
+        }
+
+        /// Pin `device` to `framesPerSecond`. Caller holds `lockForConfiguration` and has checked the format.
+        static func run(
+            _ device: AVCaptureDevice,
+            at framesPerSecond: Int
+        ) {
+            let frameDuration = CMTime(value: 1, timescale: CMTimeScale(framesPerSecond))
             device.activeVideoMinFrameDuration = frameDuration
             device.activeVideoMaxFrameDuration = frameDuration
-            device.unlockForConfiguration()
         }
 
         // MARK: - Private

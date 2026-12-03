@@ -115,6 +115,8 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
     var isVideoMode = false
     /// How video mode records; kept across mode switches, camera switches and restarts.
     var videoSettings = PhotoCaptureClient.VideoSettings()
+    /// The frame rate last asked for; video formats are chosen to reach it. `nil` until one is asked.
+    var requestedFrameRate: Int?
     /// Resumed with the movie's file once the recording `recordMovie` started has finished.
     var movieContinuation: CheckedContinuation<URL, any Swift.Error>?
     /// Which back camera `configureSession` / `switchCamera` pick.

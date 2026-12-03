@@ -78,6 +78,14 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+### 2026-12-03 · session-008 · unverified · Frame rate reaches video formats; activeCapture reports what runs
+**A requested frame rate was silently dropped when the active format could not run it, and video format choice ignored it.**
+- `setFrameRate` remembers the rate (`requestedFrameRate`). Video format choice ranks it after height and before HDR, and in video mode an unreachable rate re-selects the format. Photo mode still runs its full-resolution format.
+- New `activeCapture() -> ActiveCapture?` (pure API growth): frame size, fps, HDR, video mode, and in video mode stabilization, codec and microphone.
+- `VideoSettings.targetHeight` and `VideoAspectRatio.matches(width:height:)` are now public, so the app can compare without copying the numbers.
+Evidence: PhotoCaptureClientTests 14 + 5 (AVFoundation codec and stabilization read back) and MultiCamClientTests 22 on the iOS simulator; both Live targets compile.
+Bound: not run on a device.
+
 ### 2026-12-03 · session-007 · unverified · Video settings: resolution, aspect ratio, codec, stabilization, HDR, sound
 **`setVideoSettings(VideoSettings)` says how video mode records; every field is best effort on the hardware at hand.**
 - Format: the tallest format of the asked shape (16:9 or 4:3) at or below the target height (720, 1080, 2160 or 3024 rows) that reaches 30 fps, then HDR-capable when asked, then unbinned. With no such format the `.high` preset stays.
@@ -114,16 +122,3 @@ Next: give RAW+processed capture a look-baked companion if the app asks for it.
 - Baseline fix: Package.resolved update + `.swift-format` shouldGroupImports (xem Known Issues).
 - Sau đó: adjust-001 (cc3e13e), fix crash WB virtual camera (0947240), fix crash gain ngoài dải khi đọc kelvin (c181a5e), `Lens`/`setLens` (e9a6562). User xác nhận trên device → controls-002 + adjust-001 passing.
 - Next best step: chọn/chuyển ống kính (ultra-wide, telephoto) khi app cần; detection-005.
-### Session 003 -- 2026-11-12
-
-- Goal: đưa live Histogram (RGB + Luminance) lên preview, realtime, dùng cho cả chụp ảnh và quay video.
-- Completed: target mới `HistogramKit` (Metal thuần, tái dùng) — `Histogram.metal` (compute accumulate R/G/B/Luma + reduceMax + panel/bars render), `HistogramOverlay.swift` (encodeCompute/encodeDraw, bins ở lại GPU, KHÔNG readback trên hot path), `HistogramConfig.swift`, `HistogramData.swift` (`HistogramBins` cho test). Nối vào `MetalPreviewRenderer.draw` (compute trước render pass, draw sau box, throttle ~12fps) và `MultiCamCompositor.draw` (primary camera texture, chỉ vẽ trên preview — KHÔNG trên pass recording nên video xuất ra sạch). API mới `setHistogramVisible` trên PhotoCaptureClient + MultiCamClient (interface/mocks/Live/Actor); MultiCam persist qua restart. Package.swift thêm target + 2 dep edge.
-- Verification run: `xcode-build --platform ios` BUILD SUCCEEDED (probe-pass x3, level 1). Level 2 (`swift-test`) vẫn chặn (gói iOS-only, không scheme iOS — xem Known Issues); `HistogramOverlay.readback()` là hook test chờ scheme. Level 3 (device) chưa chạy — cần user.
-- clean-code: load pack; stamp design (late) cho 3 file HistogramKit; check + review prepare. Code mới đã sửa mọi finding thật: F1 tier-A `makeRenderPipeline`→`RenderPipelineSpec`; F3 bỏ bool `additive`; N1 `HistogramData`→`HistogramBins`; G26 force-unwrap→guard; G33 boundary +1/-1→`ceilDiv`. Gate đầy đủ: **BYPASS** — scope bị chi phối bởi nợ tier-A **pre-existing** trong các file lớn chỉnh sửa (G4 @unchecked Sendable, C1 "Camera pipeline", G25 0.01 ở PiP pinch), theo tiền lệ hoãn-gate-tới-tích-hợp (gestures-001/detection-002). KHÔNG spawn 29-shard reviewer vì phần lớn là nợ có sẵn repo đã quyết hoãn.
-- Commit: (chưa commit — user chưa yêu cầu).
-- Files updated: xem feature_list.json histogram-001.evidence.
-- Thêm (theo yêu cầu user): `setHistogramConfig(HistogramConfig)` cho cả hai client để chỉnh channels/vị trí (frame)/opacity realtime. Interface target nay phụ thuộc HistogramKit (kiểu config thuần Foundation). MetalPreviewRenderer giữ config trong `OSAllocatedUnfairLock`; MultiCam persist config qua restart.
-- Theo yêu cầu "refactor sạch toàn bộ": dọn ~48 clean-code finding qua 5 vòng review (mỗi vòng dedup lại sinh finding mới — treadmill trên file Metal lớn, hội tụ dần 125→0). Kết quả **`clean-code gate`: CC=PASS** (review complete round 5, seals gánh 1846 pair). Refactor bảo toàn hành vi, `xcode-build --platform ios` BUILD SUCCEEDED nhiều lần. Chạm MultiCamCompositor (encodeViewport/encodeScene/renderComposite + RenderTarget/BorderStyle/Scene, makeTextureCache/makeTexture/makeRenderTarget, PiPGestureCoordinator base, named constants), MultiCamLive/Actor (collectCameraSets/sortedByPreference, startSession helpers), MetalPreviewRenderer (Resources struct, pinToBounds/observeMemoryWarnings/markNeedsRedraw, static maxBoxVertices), HistogramOverlay (Resources struct).
-- **BREAKING API**: `MultiCamClient.setPiPBorder(width:r:g:b:)` → `setPiPBorder(width:color:)` (gom r/g/b thành `SIMD4<Float>`, có alpha thật — sửa luôn C2 doc mismatch). App tiêu thụ (Lensy) phải cập nhật call site khi bump version.
-- Known risks: histogram-001 chưa validate trên device; MultiCam feed histogram = fullscreen/primary camera (chưa chọn được camera khác); setPiPBorder breaking → cần cập nhật Lensy.
-- Next best step: user validate histogram-001 trên device → mark passing.

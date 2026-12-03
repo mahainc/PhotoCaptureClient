@@ -22,10 +22,11 @@ extension PhotoCaptureDelegate {
         applyMovieConnectionSettings()
     }
 
-    /// Put the current device on the format nearest `videoSettings`, with HDR when asked and offered.
+    /// Put the current device on the format nearest `videoSettings` and `requestedFrameRate`, with HDR when
+    /// asked and offered, running at the requested rate when the format reaches it.
     private func applyVideoFormat() {
         guard let device = currentDevice,
-            let format = Self.videoFormat(for: videoSettings, among: device.formats),
+            let format = Self.videoFormat(for: videoSettings, frameRate: requestedFrameRate, among: device.formats),
             (try? device.lockForConfiguration()) != nil
         else { return }
         device.activeFormat = format
@@ -33,6 +34,9 @@ extension PhotoCaptureDelegate {
         if format.isVideoHDRSupported {
             device.automaticallyAdjustsVideoHDREnabled = false
             device.isVideoHDREnabled = videoSettings.isHDREnabled
+        }
+        if let requestedFrameRate, Self.format(format, runsAt: requestedFrameRate) {
+            Self.run(device, at: requestedFrameRate)
         }
         device.unlockForConfiguration()
         let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
@@ -98,9 +102,11 @@ extension PhotoCaptureDelegate {
     private static let minimumVideoFrameRate: Double = 30
 
     /// The device format nearest `settings`: the right shape, as tall as asked or the tallest below it,
-    /// then HDR-capable when asked, then unbinned. `nil` when no format has the shape.
+    /// then reaching `frameRate` when one is asked, then HDR-capable when asked, then unbinned. `nil` when
+    /// no format has the shape.
     static func videoFormat(
         for settings: PhotoCaptureClient.VideoSettings,
+        frameRate: Int?,
         among formats: [AVCaptureDevice.Format]
     ) -> AVCaptureDevice.Format? {
         let candidates = formats.filter { format in
@@ -108,20 +114,26 @@ extension PhotoCaptureDelegate {
             let reachesFrameRate = format.videoSupportedFrameRateRanges.contains {
                 $0.maxFrameRate >= minimumVideoFrameRate
             }
-            let fitsHeight = dimensions.height <= settings.targetHeight
-            return settings.aspectRatio.matches(dimensions) && fitsHeight && reachesFrameRate
+            let fitsHeight = Int(dimensions.height) <= settings.targetHeight
+            let hasShape = settings.aspectRatio.matches(width: Int(dimensions.width), height: Int(dimensions.height))
+            return hasShape && fitsHeight && reachesFrameRate
         }
-        return candidates.max { rank(of: $0, for: settings) < rank(of: $1, for: settings) }
+        return candidates.max {
+            rank(of: $0, for: settings, frameRate: frameRate) < rank(of: $1, for: settings, frameRate: frameRate)
+        }
     }
 
-    /// How well `format` serves `settings` among formats of the right shape and size; higher is better.
+    /// How well `format` serves `settings` and `frameRate` among formats of the right shape and size; higher
+    /// is better.
     private static func rank(
         of format: AVCaptureDevice.Format,
-        for settings: PhotoCaptureClient.VideoSettings
-    ) -> (height: Int32, hdr: Int, unbinned: Int) {
+        for settings: PhotoCaptureClient.VideoSettings,
+        frameRate: Int?
+    ) -> (height: Int32, frameRate: Int, hdr: Int, unbinned: Int) {
         let height = CMVideoFormatDescriptionGetDimensions(format.formatDescription).height
+        let reachesFrameRate = frameRate.map { Self.format(format, runsAt: $0) } ?? true
         let servesHDR = settings.isHDREnabled && format.isVideoHDRSupported
-        return (height, servesHDR ? 1 : 0, format.isVideoBinned ? 0 : 1)
+        return (height, reachesFrameRate ? 1 : 0, servesHDR ? 1 : 0, format.isVideoBinned ? 0 : 1)
     }
 
     /// The strongest stabilization at or below `requested` that `format` offers.
@@ -133,36 +145,38 @@ extension PhotoCaptureDelegate {
     }
 }
 
-extension PhotoCaptureClient.VideoSettings {
-    /// The frame height the format search aims for.
-    var targetHeight: Int32 {
-        switch resolution {
-            case .hd: 720
-            case .fullHD: 1080
-            case .ultraHD: aspectRatio == .widescreen ? Self.ultraHDWidescreenHeight : Self.fullSensorHeight
-        }
+// MARK: - Reporting
+
+extension PhotoCaptureDelegate {
+    /// What the current camera runs now; `nil` before a session has a device.
+    func activeCapture() -> PhotoCaptureClient.ActiveCapture? {
+        guard let device = currentDevice else { return nil }
+        let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        let movieConnection = movieOutput?.connection(with: .video)
+        return PhotoCaptureClient.ActiveCapture(
+            width: Int(dimensions.width),
+            height: Int(dimensions.height),
+            framesPerSecond: Self.framesPerSecond(of: device),
+            isHDREnabled: device.isVideoHDREnabled,
+            isVideoMode: isVideoMode,
+            stabilization: movieConnection.map {
+                PhotoCaptureClient.VideoStabilization(avMode: $0.preferredVideoStabilizationMode)
+            },
+            codec: movieConnection.flatMap(movieCodec(on:)),
+            recordsAudio: audioInput != nil
+        )
     }
 
-    /// The rows of a 3840 × 2160 frame.
-    private static let ultraHDWidescreenHeight: Int32 = 2160
-    /// The rows of the sensor's full 4032 × 3024 frame, the tallest 4:3 movie format.
-    private static let fullSensorHeight: Int32 = 3024
-}
-
-extension PhotoCaptureClient.VideoAspectRatio {
-    /// Whether a frame of `dimensions` has this shape.
-    func matches(_ dimensions: CMVideoDimensions) -> Bool {
-        Int(dimensions.width) * proportion.height == Int(dimensions.height) * proportion.width
+    /// The rate `device` is pinned to, from its shortest frame duration; 0 before it has one.
+    private static func framesPerSecond(of device: AVCaptureDevice) -> Int {
+        let frameSeconds = device.activeVideoMinFrameDuration.seconds
+        guard frameSeconds > 0 else { return 0 }
+        return Int((1 / frameSeconds).rounded())
     }
 
-    /// The frame's width to height in lowest terms.
-    private var proportion: (width: Int, height: Int) {
-        switch self {
-            case .widescreen: Self.widescreenProportion
-            case .standard: Self.standardProportion
-        }
+    /// The codec the movie output writes through `connection`; `nil` for one this client does not name.
+    private func movieCodec(on connection: AVCaptureConnection) -> PhotoCaptureClient.VideoCodec? {
+        let codecName = movieOutput?.outputSettings(for: connection)[AVVideoCodecKey] as? String
+        return codecName.flatMap { PhotoCaptureClient.VideoCodec(avCodecType: AVVideoCodecType(rawValue: $0)) }
     }
-
-    private static let widescreenProportion = (width: 16, height: 9)
-    private static let standardProportion = (width: 4, height: 3)
 }

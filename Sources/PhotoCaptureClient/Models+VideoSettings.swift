@@ -58,3 +58,41 @@ extension PhotoCaptureClient {
         case cinematic
     }
 }
+
+extension PhotoCaptureClient.VideoSettings {
+    /// The frame height, in rows, the camera looks for: the tallest format of the asked shape at or below it
+    /// is taken.
+    public var targetHeight: Int {
+        switch resolution {
+            case .hd: 720
+            case .fullHD: 1080
+            case .ultraHD: aspectRatio == .widescreen ? Self.ultraHDWidescreenHeight : Self.fullSensorHeight
+        }
+    }
+
+    /// The rows of a 3840 × 2160 frame.
+    private static let ultraHDWidescreenHeight = 2160
+    /// The rows of the sensor's full 4032 × 3024 frame, the tallest 4:3 movie format.
+    private static let fullSensorHeight = 3024
+}
+
+extension PhotoCaptureClient.VideoAspectRatio {
+    /// Whether a frame `width` × `height` has this shape.
+    public func matches(
+        width: Int,
+        height: Int
+    ) -> Bool {
+        width * proportion.height == height * proportion.width
+    }
+
+    /// The frame's width to height in lowest terms.
+    private var proportion: (width: Int, height: Int) {
+        switch self {
+            case .widescreen: Self.widescreenProportion
+            case .standard: Self.standardProportion
+        }
+    }
+
+    private static let widescreenProportion = (width: 16, height: 9)
+    private static let standardProportion = (width: 4, height: 3)
+}

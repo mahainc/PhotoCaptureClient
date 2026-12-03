@@ -27,6 +27,9 @@ extension PhotoCaptureClient: DependencyKey {
             setVideoSettings: { settings in
                 await actor.setVideoSettings(settings)
             },
+            activeCapture: {
+                await actor.activeCapture()
+            },
             switchCamera: { position in
                 try await actor.switchCamera(to: position)
             },

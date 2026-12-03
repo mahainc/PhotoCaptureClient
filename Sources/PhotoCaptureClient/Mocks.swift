@@ -51,6 +51,7 @@ extension PhotoCaptureClient {
         recordMovie: { _ in MockConstants.movieURL },
         stopRecording: {},
         setVideoSettings: { _ in },
+        activeCapture: { nil },
         switchCamera: { _ in },
         setLens: { _ in },
         setFlashMode: { _ in },
@@ -114,6 +115,7 @@ extension PhotoCaptureClient {
         },
         stopRecording: {},
         setVideoSettings: { _ in },
+        activeCapture: { nil },
         switchCamera: { _ in
             try await Task.sleep(nanoseconds: MockConstants.mediumDelayNanoseconds)
         },
@@ -177,6 +179,7 @@ extension PhotoCaptureClient {
         recordMovie: { _ in throw PhotoCaptureClient.Error.captureFailed("Mock recording failure") },
         stopRecording: {},
         setVideoSettings: { _ in },
+        activeCapture: { nil },
         switchCamera: { position in
             throw PhotoCaptureClient.Error.captureDeviceNotFound(position)
         },
