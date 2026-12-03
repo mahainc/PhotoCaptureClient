@@ -6,12 +6,6 @@
     import PhotoCaptureClient
     import os
 
-    /// Wrapper to make CVMetalTexture + MTLTexture pair Sendable for use in OSAllocatedUnfairLock.
-    private struct CameraFrame: @unchecked Sendable {
-        let cvTexture: CVMetalTexture
-        let mtlTexture: MTLTexture
-    }
-
     /// Metal-backed camera preview that renders CVPixelBuffers using the display link
     /// and supports bounding box overlay drawing for object detection results.
     final class MetalPreviewRenderer: UIView, @unchecked Sendable {
@@ -37,11 +31,8 @@
         /// if its Metal pipelines could not be built; the preview then runs without it.
         private let histogramOverlay: Histogram.Overlay?
 
-        /// The channel-gain filter: a compute pass that writes `camera × gain` into `gainTexture`,
-        /// which the preview and the histogram then both read. `nil` if the pipeline could not be
-        /// built — the preview then shows the unfiltered feed. The filter transforms pixels; the
-        /// histogram only measures them.
-        let previewFilterPipeline: MTLComputePipelineState?
+        /// Where the look draws each camera frame; `nil` without its pipeline, leaving the feed unfiltered.
+        private let lookCanvas: LookCanvas?
 
         /// Live-translated text, drawn in the camera pass. `nil` if its pipeline could not be built.
         private let textOverlayLayer: TextOverlayLayer?
@@ -52,15 +43,11 @@
         /// The still just released, fading out over the camera. Main thread only.
         private var stillFraming = PhotoCaptureClient.Still.Framing.fill
         /// Faded with the uniforms it was shown with, as the camera's own may frame it differently.
-        private var fadingStill: (texture: MTLTexture, releasedAt: CFTimeInterval, uniforms: AspectFillUniforms)?
+        private var fadingStill: (texture: MTLTexture, releasedAt: CFTimeInterval, uniforms: FramingUniforms)?
         private let fadingStillPipeline: MTLRenderPipelineState?
         private static let stillFadeSeconds: CFTimeInterval = 0.25
         /// Set while a still is up, so camera frames neither replace it nor change its size.
         private let _showsStill = OSAllocatedUnfairLock<Bool>(initialState: false)
-
-        /// Destination for the channel-gain filter, reused across frames and resized to match the
-        /// camera texture. Touched only on the main thread inside `draw(in:)`.
-        var gainTexture: MTLTexture?
 
         /// Histogram appearance (channels, on-screen frame, opacity). Updated via
         /// `setHistogramConfig` from any thread, read in `draw`.
@@ -89,12 +76,10 @@
 
         // MARK: - Frame State
 
-        /// Latest camera frame — stores both CVMetalTexture (to retain backing IOSurface) and MTLTexture (for rendering).
-        /// CVMetalTextureGetTexture returns a texture only valid while the CVMetalTexture is alive,
-        /// so we must retain the CVMetalTexture until the next frame replaces it.
-        private let _currentFrame = OSAllocatedUnfairLock<CameraFrame?>(initialState: nil)
+        /// The latest camera frame, held until the next one replaces it.
+        private let _currentFrame = OSAllocatedUnfairLock<PixelBufferTexture?>(initialState: nil)
 
-        /// Texture dimensions for aspect-fill computation.
+        /// Texture dimensions for the framing.
         private let _textureSize = OSAllocatedUnfairLock<SIMD2<Float>>(initialState: .zero)
 
         /// Current overlay rectangles — written from any thread, read from main thread.
@@ -146,18 +131,37 @@
         private var currentZoomFactor: CGFloat = 1
         private var baseZoomFactor: CGFloat = 1
 
-        /// Back-reference to PreviewView for syncing aspect-fill and zoom values to consumers.
+        /// Back-reference to PreviewView for syncing the framing and zoom values to consumers.
         weak var previewViewRef: PhotoCaptureClient.PreviewView?
 
-        /// Aspect-fill uniforms — recomputed when drawable size or texture size changes.
-        private var aspectFillUniforms = AspectFillUniforms(
+        /// The framing the camera shader draws with — recomputed when the drawable size, the texture size or the
+        /// live frame changes.
+        private var framingUniforms = FramingUniforms(
             uvScale: SIMD2<Float>(1, 1),
             uvOffset: SIMD2<Float>(0, 0),
             zoomFactor: 1.0,
             _pad: 0,
-            zoomAnchor: SIMD2<Float>(0.5, 0.5)
+            zoomAnchor: SIMD2<Float>(0.5, 0.5),
+            frameSize: SIMD2<Float>(1, 1)
         )
         private var lastTextureSize: SIMD2<Float> = .zero
+
+        /// The shape of the frame the live camera is shown in; the rest of the picture is dimmed. Main thread only.
+        private var frameShape = EasedValue(PhotoCaptureClient.AspectRatio.standard.longToShort)
+        /// How far the frame covers the view: `0` fitted whole inside it, `1` filling it. Main thread only.
+        private var frameFill = EasedValue(0)
+        /// The frame the uniforms were last computed for; `nil` until the first draw. Main thread only.
+        private var lastLiveFrame: LiveFrame?
+        /// Set when something the uniforms depend on moved besides the texture and the live frame — the view's
+        /// size, or a still shown or released. Main thread only.
+        private var framingIsStale = true
+
+        /// Where the live frame stands at one moment of its easing.
+        private struct LiveFrame: Equatable {
+            let longToShort: Double
+            /// `0` fitted inside the view, `1` filling it.
+            let fill: Double
+        }
 
         // MARK: - Init
 
@@ -170,7 +174,7 @@
             self.boxPipeline = resources.boxPipeline
             self.boxVertexBuffer = resources.boxVertexBuffer
             self.histogramOverlay = resources.histogramOverlay
-            self.previewFilterPipeline = resources.previewFilterPipeline
+            self.lookCanvas = resources.previewFilterPipeline.map { LookCanvas(pipeline: $0, pixelFormat: .rgba8Unorm) }
             self.textOverlayLayer = resources.textPipeline.map {
                 TextOverlayLayer(device: resources.device, pipeline: $0)
             }
@@ -308,7 +312,7 @@
         }
 
         /// Map a point in view coordinates to the camera texture (normalized, top-left origin) with the
-        /// same zoom-about-anchor then aspect-fill the camera shader uses. `nil` before the view has a size.
+        /// same zoom-about-anchor then framing the camera shader uses. `nil` before the view has a size.
         private func texturePoint(forViewPoint point: CGPoint) -> SIMD2<Float>? {
             let size = bounds.size
             guard size.width > 0, size.height > 0 else { return nil }
@@ -319,8 +323,8 @@
             let zoomedU = (viewU - zoom.anchorX) / zoom.factor + zoom.anchorX
             let zoomedV = (viewV - zoom.anchorY) / zoom.factor + zoom.anchorY
             return SIMD2(
-                zoomedU * aspectFillUniforms.uvScale.x + aspectFillUniforms.uvOffset.x,
-                zoomedV * aspectFillUniforms.uvScale.y + aspectFillUniforms.uvOffset.y
+                zoomedU * framingUniforms.uvScale.x + framingUniforms.uvOffset.x,
+                zoomedV * framingUniforms.uvScale.y + framingUniforms.uvOffset.y
             )
         }
 
@@ -337,29 +341,8 @@
             guard !_showsStill.withLock({ $0 }) else { return }
             let width = CVPixelBufferGetWidth(pixelBuffer)
             let height = CVPixelBufferGetHeight(pixelBuffer)
-
-            var cvTexture: CVMetalTexture?
-            let status = CVMetalTextureCacheCreateTextureFromImage(
-                kCFAllocatorDefault,
-                textureCache,
-                pixelBuffer,
-                nil,
-                .bgra8Unorm,
-                width,
-                height,
-                0,
-                &cvTexture
-            )
-
-            guard status == kCVReturnSuccess,
-                let cvTex = cvTexture,
-                let texture = CVMetalTextureGetTexture(cvTex)
-            else {
-                return
-            }
-
-            // Retain CVMetalTexture alongside MTLTexture to keep backing IOSurface alive until next frame
-            let frame = CameraFrame(cvTexture: cvTex, mtlTexture: texture)
+            // The frame keeps the buffer's IOSurface alive until the next frame replaces it.
+            guard let frame = PixelBufferTexture(pixelBuffer, cache: textureCache) else { return }
             _currentFrame.withLock { $0 = frame }
             _textureSize.withLock { $0 = SIMD2<Float>(Float(width), Float(height)) }
             _needsDraw.withLock { $0 = true }
@@ -396,7 +379,7 @@
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if still == nil, let released = stillTexture {
-                    fadingStill = (released, CACurrentMediaTime(), aspectFillUniforms)
+                    fadingStill = (released, CACurrentMediaTime(), framingUniforms)
                 }
                 stillTexture = still.flatMap { StillTexture.make(from: $0.photoData, device: self.device) }
                 stillFraming = still?.framing ?? .fill
@@ -405,7 +388,26 @@
                     _textureSize.withLock { $0 = size }
                 }
                 // The framing can change with the size unchanged, so the next draw recomputes either way.
-                lastTextureSize = .zero
+                invalidateFraming()
+                markNeedsRedraw()
+            }
+        }
+
+        /// Ease the live camera's frame to a shape `longToShort` long, whichever way the view is held.
+        func setFrameShape(longToShort: Double) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                frameShape.retarget(to: longToShort, at: CACurrentMediaTime())
+                markNeedsRedraw()
+            }
+        }
+
+        /// Ease the live camera's frame to fit inside the view or to cover it.
+        func setScaling(_ scaling: PhotoCaptureClient.PreviewScaling) {
+            let fill: Double = scaling == .fill ? 1 : 0
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                frameFill.retarget(to: fill, at: CACurrentMediaTime())
                 markNeedsRedraw()
             }
         }
@@ -473,60 +475,90 @@
             }
         }
 
-        /// Current aspect-fill + zoom transform, used to place both boxes and labels.
-        /// Read `aspectFillUniforms` on the main thread (where it is mutated).
+        /// Current framing + zoom transform, used to place both boxes and labels.
+        /// Read `framingUniforms` on the main thread (where it is mutated).
         func currentOverlayTransform() -> OverlayTransform {
             let zoom = _visualZoom.withLock { $0 }
             return OverlayTransform(
-                uvScale: aspectFillUniforms.uvScale,
-                uvOffset: aspectFillUniforms.uvOffset,
+                uvScale: framingUniforms.uvScale,
+                uvOffset: framingUniforms.uvOffset,
                 zoomFactor: zoom.factor,
                 zoomAnchorX: zoom.anchorX,
                 zoomAnchorY: zoom.anchorY
             )
         }
 
-        // MARK: - Aspect-Fill Computation
+        // MARK: - Framing
 
-        /// Recomputes UV scale/offset so the texture fills the view without stretching (center crop),
-        /// or for a fitted still shows whole inside it.
-        private func recomputeAspectFill(
+        /// Recomputes the UV scale/offset and the frame size the camera shader draws with — fitted, filling or
+        /// between the two.
+        private func recomputeFraming(
             drawableSize: CGSize,
-            textureSize: SIMD2<Float>
+            textureSize: SIMD2<Float>,
+            liveFrame: LiveFrame
         ) {
-            guard textureSize.x > 0 && textureSize.y > 0 else { return }
+            let hasArea = textureSize.x > 0 && textureSize.y > 0 && drawableSize.width > 0 && drawableSize.height > 0
+            guard hasArea else { return }
 
-            let viewAspect = Float(drawableSize.width / drawableSize.height)
-            let texAspect = textureSize.x / textureSize.y
-
-            var scaleX: Float = 1.0
-            var scaleY: Float = 1.0
-
-            // Fill scales the texture's longer side relative to the view down (cropping it); fit
-            // scales the shorter one up (past the texture's edge, drawn as letterbox).
-            let fitsWhole = stillTexture != nil && stillFraming == .fit
-            if (texAspect > viewAspect) != fitsWhole {
-                scaleX = viewAspect / texAspect
-            } else {
-                scaleY = texAspect / viewAspect
-            }
-
-            let scale = SIMD2<Float>(scaleX, scaleY)
-            let offset = SIMD2<Float>((1.0 - scaleX) * 0.5, (1.0 - scaleY) * 0.5)
+            let texture = CGSize(width: CGFloat(textureSize.x), height: CGFloat(textureSize.y))
+            let framing = framing(view: drawableSize, texture: texture, liveFrame: liveFrame)
+            let scale = framing.uvScale
+            let offset = framing.uvOffset
             let zoom = _visualZoom.withLock { $0 }
-            aspectFillUniforms = AspectFillUniforms(
+            framingUniforms = FramingUniforms(
                 uvScale: scale,
                 uvOffset: offset,
                 zoomFactor: zoom.factor,
                 _pad: 0,
-                zoomAnchor: SIMD2<Float>(zoom.anchorX, zoom.anchorY)
+                zoomAnchor: SIMD2<Float>(zoom.anchorX, zoom.anchorY),
+                frameSize: framing.frameSize
             )
 
             // Sync to PreviewView so consumers (e.g. label overlays) can correct coordinates
             previewViewRef?.uvScale = scale
             previewViewRef?.uvOffset = offset
-            // Keep the label overlay aligned with the new aspect-fill transform.
+            // Keep the label overlay aligned with the new framing.
             labelOverlayView.update(transform: currentOverlayTransform())
+        }
+
+        /// The live camera's frame held the way the view is, `liveFrame.fill` of the way from fitted to
+        /// filling; a still fills the view, or with `.fit` shows whole inside it.
+        private func framing(
+            view: CGSize,
+            texture: CGSize,
+            liveFrame: LiveFrame
+        ) -> PreviewFraming {
+            guard stillTexture == nil else {
+                let shown = stillFraming == .fit ? texture : view
+                return PreviewFraming(view: view, texture: texture, frameWidthToHeight: shown.width / shown.height)
+            }
+            let shape = view.widthToHeight(holding: liveFrame.longToShort)
+            let fitted = PreviewFraming(view: view, texture: texture, frameWidthToHeight: shape)
+            return fitted.blended(toward: fitted.filling(view: view, texture: texture), by: Float(liveFrame.fill))
+        }
+
+        /// Recomputes the uniforms when the texture or the live frame moved since the last draw, and asks for
+        /// the next frame while the frame is still easing.
+        private func refreshFraming(drawableSize: CGSize) {
+            let now = CACurrentMediaTime()
+            let texSize = _textureSize.withLock { $0 }
+            let liveFrame = LiveFrame(longToShort: frameShape.value(at: now), fill: frameFill.value(at: now))
+            let framingMoved = framingIsStale || texSize != lastTextureSize || liveFrame != lastLiveFrame
+            if framingMoved {
+                recomputeFraming(drawableSize: drawableSize, textureSize: texSize, liveFrame: liveFrame)
+                lastTextureSize = texSize
+                lastLiveFrame = liveFrame
+                framingIsStale = false
+            }
+            let frameIsEasing = frameShape.isEasing(at: now) || frameFill.isEasing(at: now)
+            if frameIsEasing {
+                markNeedsRedraw()
+            }
+        }
+
+        /// Make the next refresh recompute the uniforms even though the texture and the live frame stand still.
+        private func invalidateFraming() {
+            framingIsStale = true
         }
     }
 
@@ -537,9 +569,9 @@
             _ view: MTKView,
             drawableSizeWillChange size: CGSize
         ) {
-            let texSize = _textureSize.withLock { $0 }
-            recomputeAspectFill(drawableSize: size, textureSize: texSize)
-            lastTextureSize = texSize
+            // The view's size moved with the texture's unchanged, so the refresh must recompute anyway.
+            invalidateFraming()
+            refreshFraming(drawableSize: size)
         }
 
         func draw(in view: MTKView) {
@@ -553,19 +585,14 @@
 
             // `frame` keeps the camera texture's IOSurface alive until the draw is encoded.
             let frame = _currentFrame.withLock { $0 }
-            guard let shownTexture = stillTexture ?? frame?.mtlTexture,
+            guard let shownTexture = stillTexture ?? frame?.texture,
                 let drawable = view.currentDrawable,
                 let passDescriptor = view.currentRenderPassDescriptor
             else {
                 return
             }
 
-            // Recompute aspect-fill if texture dimensions changed (e.g., camera switch)
-            let texSize = _textureSize.withLock { $0 }
-            if texSize != lastTextureSize {
-                recomputeAspectFill(drawableSize: view.drawableSize, textureSize: texSize)
-                lastTextureSize = texSize
-            }
+            refreshFraming(drawableSize: view.drawableSize)
 
             passDescriptor.colorAttachments[0].loadAction = .clear
             passDescriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -579,7 +606,7 @@
 
             // Apply the preview filter once; the preview and the histogram both read its result,
             // so the filter transforms pixels in one place and the histogram just measures them.
-            let sourceTexture = filteredTexture(from: shownTexture, through: filter, in: commandBuffer)
+            let sourceTexture = lookCanvas?.draw(shownTexture, look: filter, in: commandBuffer) ?? shownTexture
 
             // Histogram compute runs before the render pass so the draw reads fresh bins.
             // Encoded on the same command buffer; the draw step adds it over the frame below.
@@ -596,13 +623,13 @@
                 return
             }
 
-            // 1. Draw camera frame (fullscreen textured quad with aspect-fill + zoom)
+            // 1. Draw camera frame (fullscreen textured quad with the framing + zoom)
             encoder.setRenderPipelineState(cameraPipeline)
-            var uniforms = aspectFillUniforms
+            var uniforms = framingUniforms
             let zoom = _visualZoom.withLock { $0 }
             uniforms.zoomFactor = zoom.factor
             uniforms.zoomAnchor = SIMD2<Float>(zoom.anchorX, zoom.anchorY)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<AspectFillUniforms>.size, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<FramingUniforms>.size, index: 0)
             encoder.setFragmentTexture(sourceTexture, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             drawFadingStill(in: encoder)
@@ -644,7 +671,7 @@
                 return
             }
             encoder.setRenderPipelineState(fadingStillPipeline)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<AspectFillUniforms>.size, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<FramingUniforms>.size, index: 0)
             encoder.setFragmentTexture(fading.texture, index: 0)
             encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.size, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -653,7 +680,7 @@
 
         private func textOverlayGeometry(
             view: MTKView,
-            uniforms: AspectFillUniforms
+            uniforms: FramingUniforms
         ) -> TextOverlayGeometry {
             let textureSize = _textureSize.withLock { $0 }
             let visibleTexels = textureSize.y * uniforms.uvScale.y

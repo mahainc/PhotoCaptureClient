@@ -546,6 +546,8 @@ extension PhotoCaptureDelegate {
     #endif
 
     func teardown() {
+        // A recording cut short still closes its file and answers the caller waiting for it.
+        stopRecording()
         if let session = captureSession, session.isRunning {
             sessionQueue.async {
                 session.stopRunning()
@@ -561,7 +563,7 @@ extension PhotoCaptureDelegate {
         onFrame = nil
         captureSession = nil
         photoOutput = nil
-        movieOutput = nil
+        audioDataOutput = nil
         audioInput = nil
         currentDevice = nil
         currentInput = nil

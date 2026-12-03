@@ -20,10 +20,12 @@ actor PhotoCaptureClientActor {
 
     private var currentPosition: PhotoCaptureClient.CameraPosition = .back
     private var currentFlashMode: PhotoCaptureClient.FlashMode = .auto
+    private var photoAspectRatio = PhotoCaptureClient.AspectRatio.standard
+    private var previewScaling = PhotoCaptureClient.PreviewScaling.fit
     #if os(iOS)
         private var metalRenderer: MetalPreviewRenderer?
-        /// Bakes the preview's look into taken photos; `nil` without Metal.
-        private let photoLookRenderer = PhotoLookRenderer()
+        /// Bakes the preview's look into taken photos and crops them to `photoAspectRatio`.
+        private let photoFinisher = PhotoFinisher(lookRenderer: LookKernel().map(PhotoLookRenderer.init(kernel:)))
         private var cachedPreviewView: PhotoCaptureClient.PreviewView?
         private var currentVisualZoom: (factor: Float, anchorX: Float, anchorY: Float) = (1.0, 0.5, 0.5)
     #endif
@@ -69,6 +71,7 @@ actor PhotoCaptureClientActor {
                 renderer?.enqueueFrame(pixelBuffer)
             }
             await wireGestureCallbacks(to: renderer)
+            applyPreviewFrame()
             // Link renderer to cached preview view (if getPreviewView was called before startSession)
             if let renderer, let cached = cachedPreviewView {
                 renderer.previewViewRef = cached
@@ -112,25 +115,42 @@ actor PhotoCaptureClientActor {
             delegate.capturePhoto(settings: settings)
         }
         #if os(iOS)
-            if settings.appliesPreviewLook, let filter = metalRenderer?.currentFilter,
-                let lookRenderer = photoLookRenderer
-            {
-                return lookRenderer.applying(filter, to: photo)
-            }
+            let look = settings.appliesPreviewLook ? metalRenderer?.currentFilter : nil
+            return photoFinisher.finishing(photo, look: look, shape: photoAspectRatio)
+        #else
+            return photo
         #endif
-        return photo
+    }
+
+    func setPhotoAspectRatio(_ ratio: PhotoCaptureClient.AspectRatio) {
+        logger("Setting photo aspect ratio \(ratio)")
+        photoAspectRatio = ratio
+        applyPreviewFrame()
+    }
+
+    /// Frame the preview to what the shutter keeps — the video settings' shape in video mode, the photos'
+    /// otherwise — fitted or filling as `previewScaling` asks.
+    private func applyPreviewFrame() {
+        #if os(iOS)
+            let longToShort =
+                delegate.isVideoMode
+                ? delegate.videoSettings.aspectRatio.longToShort : photoAspectRatio.longToShort
+            metalRenderer?.setFrameShape(longToShort: longToShort)
+            metalRenderer?.setScaling(previewScaling)
+        #endif
     }
 
     // MARK: - Movie Recording
 
-    func setVideoMode(_ isOn: Bool) throws {
+    func setVideoMode(_ isOn: Bool) {
         logger("Setting video mode \(isOn ? "on" : "off")")
         if isOn {
-            try delegate.enterVideoMode()
+            delegate.enterVideoMode()
         } else {
             delegate.leaveVideoMode()
         }
         delegate.applyConnectionOrientation(position: currentPosition)
+        applyPreviewFrame()
     }
 
     func recordMovie(rotationAngle: CGFloat) async throws -> URL {
@@ -144,8 +164,12 @@ actor PhotoCaptureClientActor {
         #if os(iOS)
             let activity = await BackgroundActivity(name: "Record movie")
             defer { Task { @MainActor in activity.end() } }
+            let renderer = metalRenderer
+            let look: @Sendable () -> PreviewFilter = { [weak renderer] in renderer?.currentFilter ?? .neutral }
+        #else
+            let look: @Sendable () -> PreviewFilter = { .neutral }
         #endif
-        return try await delegate.recordMovie(to: movieURL, rotationAngle: rotationAngle)
+        return try await delegate.recordMovie(to: movieURL, rotationAngle: rotationAngle, look: look)
     }
 
     func stopRecording() {
@@ -156,6 +180,7 @@ actor PhotoCaptureClientActor {
     func setVideoSettings(_ settings: PhotoCaptureClient.VideoSettings) {
         logger("Setting video settings \(settings)")
         delegate.setVideoSettings(settings)
+        applyPreviewFrame()
     }
 
     func activeCapture() -> PhotoCaptureClient.ActiveCapture? {
@@ -439,6 +464,11 @@ actor PhotoCaptureClientActor {
 
         func showStill(_ still: PhotoCaptureClient.Still?) {
             metalRenderer?.showStill(still)
+        }
+
+        func setPreviewScaling(_ scaling: PhotoCaptureClient.PreviewScaling) {
+            previewScaling = scaling
+            metalRenderer?.setScaling(scaling)
         }
 
         func setLabelsVisible(_ visible: Bool) {

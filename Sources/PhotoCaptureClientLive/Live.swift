@@ -15,8 +15,11 @@ extension PhotoCaptureClient: DependencyKey {
             capturePhoto: { settings in
                 try await actor.capturePhoto(settings: settings)
             },
+            setPhotoAspectRatio: { ratio in
+                await actor.setPhotoAspectRatio(ratio)
+            },
             setVideoMode: { isOn in
-                try await actor.setVideoMode(isOn)
+                await actor.setVideoMode(isOn)
             },
             recordMovie: { rotationAngle in
                 try await actor.recordMovie(rotationAngle: rotationAngle)
@@ -122,6 +125,9 @@ extension PhotoCaptureClient: DependencyKey {
             },
             showStill: { still in
                 Task { await actor.showStill(still) }
+            },
+            setPreviewScaling: { scaling in
+                Task { await actor.setPreviewScaling(scaling) }
             },
             setLabelsVisible: { visible in
                 Task { await actor.setLabelsVisible(visible) }

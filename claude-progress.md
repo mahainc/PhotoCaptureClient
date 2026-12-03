@@ -2,7 +2,7 @@
 
 ## Current Verified State
 
-- Last updated: 2026-12-02
+- Last updated: 2026-12-03
 - Repo root: `/Users/thanhhaikhong/Documents/PhotoCaptureClient` (branch `dev`)
 - Standard startup path: `./init.sh`
 - Standard verification path: `xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests`, plus a device build of the consuming app (CAPTUREs) for `PhotoCaptureClientLive` and `Shaders.metal`, which the unit tests do not compile
@@ -78,6 +78,16 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+### 2026-12-03 · session-009 · unverified · Open frame shapes; the preview frames them; photos and movies are cut to them; movies now go through AVAssetWriter
+**The preview aspect-filled the camera into a ~9:19.5 screen, so in 4:3 it showed about 61% of the photo's width, and `AVCaptureMovieFileOutput` could not cut a movie to any shape.**
+- `AspectRatio` (public struct, `long:short`, `.standard` / `.square` / `.fiveByFour` / `.widescreen`) is open: a platform's shape is one more `static let`. It replaces the closed `VideoAspectRatio` enum (`VideoSettings.aspectRatio` changed type) — an API break of a session-007 addition that was never released.
+- `setPhotoAspectRatio(AspectRatio)` crops every HEIF/JPEG photo (`PhotoFinisher`: look, then crop, one re-encode, EXIF size updated; RAW untouched).
+- New `setPreviewScaling(PreviewScaling)`: `.fit` (default) or `.fill`, which covers the view with the frame's middle (`PreviewFraming.filling`), blended over 0.3 s (`EasedValue`).
+- Preview: the frame is fitted full-width and centred (`PreviewFraming`), the rest dimmed to 25% (`AspectFillUniforms.frameSize`, Swift and Metal kept identical), easing 0.3 s between shapes; video mode frames `VideoSettings.aspectRatio`.
+- Movies: `AVAssetWriter` replaces the movie file output. Frames come from the preview's `AVCaptureVideoDataOutput`; `MovieFrameRenderer` runs the look kernel (`LookKernel`, shared with photos) and blits the frame shape into the writer's buffer; sound comes from an `AVCaptureAudioDataOutput`. At most 3 frames wait, so held buffers never starve the preview. Stabilization now sits on the video data connection, so the preview is steadied too. Shapes wider than 4:3 record from 16:9 formats, the rest from 4:3.
+Evidence: PhotoCaptureClientTests 33/33 on the iOS simulator (FramingTests 9, MovieFramingTests 5 new); CAPTUREs device build installed.
+Bound: no movie written through the writer has been played back yet; sound sync, the sideways and front-camera turns and heat at 4K are unchecked. HDR video is 8-bit (the BGRA preview stream). The histogram reads the whole frame.
+
 ### 2026-12-03 · session-008 · unverified · Frame rate reaches video formats; activeCapture reports what runs
 **A requested frame rate was silently dropped when the active format could not run it, and video format choice ignored it.**
 - `setFrameRate` remembers the rate (`requestedFrameRate`). Video format choice ranks it after height and before HDR, and in video mode an unreachable rate re-selects the format. Photo mode still runs its full-resolution format.
@@ -113,12 +123,3 @@ Evidence: 14/14 unit tests on the iOS simulator; CAPTUREs device build green; cl
 Bound: RAW is never filtered; 60 fps and the look on a full-resolution photo are not measured on device (see Known Issues).
 Next: detection-005.
 Next: give RAW+processed capture a look-baked companion if the app asks for it.
-
-### Session 004 -- 2026-12-02
-
-- Goal: controls-002 (live readings + manual ISO/shutter) cho app CAPTUREs; trước đó user xác nhận gestures-001 + histogram-001 chạy đúng trên device → passing.
-- Completed: `DeviceReadings` (Exposure/WhiteBalance/Optics) + `ExposureLimits`; interface `readings`, `setISO`, `setShutterDuration`, `exposureLimits`, `setAutoExposure`, `setAutoWhiteBalance`; Live: actor `DeviceReadingsObserver` (KVO 9 key path, gộp 100 ms, theo `currentDevice` qua `uniqueID`), `PhotoCaptureDelegate+ManualExposure`; mock noop/happy/failing + `DeviceReadings.sample`.
-- Verification run: xcodebuild test PhotoCaptureClientTests 11/11 pass; clean-code gate PASS.
-- Baseline fix: Package.resolved update + `.swift-format` shouldGroupImports (xem Known Issues).
-- Sau đó: adjust-001 (cc3e13e), fix crash WB virtual camera (0947240), fix crash gain ngoài dải khi đọc kelvin (c181a5e), `Lens`/`setLens` (e9a6562). User xác nhận trên device → controls-002 + adjust-001 passing.
-- Next best step: chọn/chuyển ống kính (ultra-wide, telephoto) khi app cần; detection-005.

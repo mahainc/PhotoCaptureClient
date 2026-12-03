@@ -47,6 +47,7 @@ extension PhotoCaptureClient {
         startSession: {},
         stopSession: {},
         capturePhoto: { _ in Photo() },
+        setPhotoAspectRatio: { _ in },
         setVideoMode: { _ in },
         recordMovie: { _ in MockConstants.movieURL },
         stopRecording: {},
@@ -83,6 +84,7 @@ extension PhotoCaptureClient {
         updateOverlays: { _ in },
         updateTextOverlays: { _ in },
         showStill: { _ in },
+        setPreviewScaling: { _ in },
         setLabelsVisible: { _ in },
         setOverlayStyle: { _ in },
         setHistogramVisible: { _ in },
@@ -108,6 +110,7 @@ extension PhotoCaptureClient {
                 isRawPhoto: false
             )
         },
+        setPhotoAspectRatio: { _ in },
         setVideoMode: { _ in },
         recordMovie: { _ in
             try await Task.sleep(nanoseconds: MockConstants.captureDelayNanoseconds)
@@ -156,6 +159,7 @@ extension PhotoCaptureClient {
         updateOverlays: { _ in },
         updateTextOverlays: { _ in },
         showStill: { _ in },
+        setPreviewScaling: { _ in },
         setLabelsVisible: { _ in },
         setOverlayStyle: { _ in },
         setHistogramVisible: { _ in },
@@ -175,6 +179,7 @@ extension PhotoCaptureClient {
         capturePhoto: { _ in
             throw PhotoCaptureClient.Error.captureFailed("Mock capture failure")
         },
+        setPhotoAspectRatio: { _ in },
         setVideoMode: { _ in throw PhotoCaptureClient.Error.cannotAddOutput },
         recordMovie: { _ in throw PhotoCaptureClient.Error.captureFailed("Mock recording failure") },
         stopRecording: {},
@@ -231,6 +236,7 @@ extension PhotoCaptureClient {
         updateOverlays: { _ in },
         updateTextOverlays: { _ in },
         showStill: { _ in },
+        setPreviewScaling: { _ in },
         setLabelsVisible: { _ in },
         setOverlayStyle: { _ in },
         setHistogramVisible: { _ in },

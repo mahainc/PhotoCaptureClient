@@ -5,7 +5,8 @@ extension PhotoCaptureClient {
     /// offers (a lower resolution, standard stabilization, no HDR) rather than failing.
     public struct VideoSettings: Sendable, Equatable {
         public var resolution: VideoResolution
-        public var aspectRatio: VideoAspectRatio
+        /// The shape movies are cut to; any shape works, cut from the camera format nearest it.
+        public var aspectRatio: AspectRatio
         public var codec: VideoCodec
         public var stabilization: VideoStabilization
         public var isHDREnabled: Bool
@@ -13,7 +14,7 @@ extension PhotoCaptureClient {
 
         public init(
             resolution: VideoResolution = .fullHD,
-            aspectRatio: VideoAspectRatio = .widescreen,
+            aspectRatio: AspectRatio = .widescreen,
             codec: VideoCodec = .hevc,
             stabilization: VideoStabilization = .standard,
             isHDREnabled: Bool = false,
@@ -35,14 +36,6 @@ extension PhotoCaptureClient {
         case ultraHD
     }
 
-    /// The frame's shape. Closed on purpose: each case is a family of camera formats.
-    public enum VideoAspectRatio: Sendable, Equatable {
-        /// 16:9.
-        case widescreen
-        /// 4:3, the sensor's own shape.
-        case standard
-    }
-
     /// The compression a movie is written with.
     public enum VideoCodec: Sendable, Equatable {
         /// Smaller files; plays on Apple devices from 2017 on.
@@ -60,13 +53,20 @@ extension PhotoCaptureClient {
 }
 
 extension PhotoCaptureClient.VideoSettings {
-    /// The frame height, in rows, the camera looks for: the tallest format of the asked shape at or below it
-    /// is taken.
+    /// The camera format shape movies of `aspectRatio` are cut from: 16:9 for any shape wider than 4:3,
+    /// the sensor's own 4:3 otherwise, so the cut throws away as little as it can.
+    public var sourceAspectRatio: PhotoCaptureClient.AspectRatio {
+        let isWiderThanSensor = aspectRatio.longToShort > PhotoCaptureClient.AspectRatio.standard.longToShort
+        return isWiderThanSensor ? .widescreen : .standard
+    }
+
+    /// The format height, in rows, the camera looks for: the tallest format of `sourceAspectRatio` at or below
+    /// it is taken.
     public var targetHeight: Int {
         switch resolution {
             case .hd: 720
             case .fullHD: 1080
-            case .ultraHD: aspectRatio == .widescreen ? Self.ultraHDWidescreenHeight : Self.fullSensorHeight
+            case .ultraHD: sourceAspectRatio == .widescreen ? Self.ultraHDWidescreenHeight : Self.fullSensorHeight
         }
     }
 
@@ -74,25 +74,4 @@ extension PhotoCaptureClient.VideoSettings {
     private static let ultraHDWidescreenHeight = 2160
     /// The rows of the sensor's full 4032 × 3024 frame, the tallest 4:3 movie format.
     private static let fullSensorHeight = 3024
-}
-
-extension PhotoCaptureClient.VideoAspectRatio {
-    /// Whether a frame `width` × `height` has this shape.
-    public func matches(
-        width: Int,
-        height: Int
-    ) -> Bool {
-        width * proportion.height == height * proportion.width
-    }
-
-    /// The frame's width to height in lowest terms.
-    private var proportion: (width: Int, height: Int) {
-        switch self {
-            case .widescreen: Self.widescreenProportion
-            case .standard: Self.standardProportion
-        }
-    }
-
-    private static let widescreenProportion = (width: 16, height: 9)
-    private static let standardProportion = (width: 4, height: 3)
 }

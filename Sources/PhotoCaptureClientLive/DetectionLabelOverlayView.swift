@@ -6,7 +6,7 @@
     // MARK: - Overlay Transform
 
     /// Snapshot of the aspect-fill + visual-zoom transform needed to place overlays on screen.
-    /// Mirrors the values the Metal pass reads from `aspectFillUniforms` and `_visualZoom`.
+    /// Mirrors the values the Metal pass reads from `framingUniforms` and `_visualZoom`.
     struct OverlayTransform: Equatable {
         var uvScale: SIMD2<Float> = SIMD2<Float>(1, 1)
         var uvOffset: SIMD2<Float> = SIMD2<Float>(0, 0)

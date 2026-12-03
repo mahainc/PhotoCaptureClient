@@ -75,7 +75,10 @@ extension PhotoCaptureDelegate: AVCapturePhotoCaptureDelegate {
     }
 }
 
-// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
+// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate / AVCaptureAudioDataOutputSampleBufferDelegate
+
+// Both delegates share the one `captureOutput(_:didOutput:from:)` below.
+extension PhotoCaptureDelegate: AVCaptureAudioDataOutputSampleBufferDelegate {}
 
 extension PhotoCaptureDelegate: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(
@@ -83,10 +86,16 @@ extension PhotoCaptureDelegate: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
+        let writer = movieRecording.withLock { $0?.writer }
+        guard !(output is AVCaptureAudioDataOutput) else {
+            writer?.append(audio: sampleBuffer)
+            return
+        }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
-        // Deliver every frame to Metal renderer at full camera rate
+        // Deliver every frame to Metal renderer at full camera rate, and to the movie being recorded.
         onFrame?(pixelBuffer)
+        writer?.append(video: sampleBuffer)
 
         let now = CACurrentMediaTime()
         guard now - lastFrameTime >= frameIntervalSeconds else { return }

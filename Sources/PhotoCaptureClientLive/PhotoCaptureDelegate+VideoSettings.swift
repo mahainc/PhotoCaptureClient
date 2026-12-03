@@ -15,11 +15,11 @@ extension PhotoCaptureDelegate {
     }
 
     /// Apply `videoSettings` inside `session`'s open configuration: the format, the microphone, then the
-    /// movie connection's codec and stabilization.
+    /// stabilization. The codec and the frame shape are taken when a recording starts.
     func applyVideoSettings(on session: AVCaptureSession) {
         applyVideoFormat()
         syncMicrophone(on: session)
-        applyMovieConnectionSettings()
+        applyFrameStabilization()
     }
 
     /// Put the current device on the format nearest `videoSettings` and `requestedFrameRate`, with HDR when
@@ -67,31 +67,55 @@ extension PhotoCaptureDelegate {
             }
             session.addInput(input)
             audioInput = input
+            attachAudioDataOutput(to: session)
         } catch {
             onLog?("Microphone unavailable (\(error.localizedDescription)); movies record without sound")
         }
     }
 
+    /// Deliver the microphone's sound to this delegate, which hands it to the movie being written.
+    private func attachAudioDataOutput(to session: AVCaptureSession) {
+        let output = AVCaptureAudioDataOutput()
+        guard session.canAddOutput(output) else {
+            onLog?("The session refused the sound output; movies record without sound")
+            return
+        }
+        output.setSampleBufferDelegate(self, queue: audioDataQueue)
+        session.addOutput(output)
+        audioDataOutput = output
+    }
+
     func detachMicrophone(from session: AVCaptureSession) {
+        if let audioDataOutput {
+            session.removeOutput(audioDataOutput)
+        }
+        audioDataOutput = nil
         if let audioInput {
             session.removeInput(audioInput)
         }
         audioInput = nil
     }
 
-    /// Set the movie connection's codec and stabilization to the nearest the hardware offers.
-    private func applyMovieConnectionSettings() {
-        guard let movieOutput, let connection = movieOutput.connection(with: .video) else { return }
-        let codec = videoSettings.codec.avCodecType
-        if movieOutput.availableVideoCodecTypes.contains(codec) {
-            movieOutput.setOutputSettings([AVVideoCodecKey: codec], for: connection)
+    /// Steady the camera frames — the preview and the movie alike — as `videoSettings` asks, to the nearest
+    /// the format offers.
+    private func applyFrameStabilization() {
+        guard let connection = videoDataOutput?.connection(with: .video), let format = currentDevice?.activeFormat
+        else {
+            return
         }
-        if let format = currentDevice?.activeFormat {
-            connection.preferredVideoStabilizationMode = Self.stabilizationMode(
-                nearest: videoSettings.stabilization,
-                on: format
-            )
-        }
+        connection.preferredVideoStabilizationMode = Self.stabilizationMode(
+            nearest: videoSettings.stabilization,
+            on: format
+        )
+    }
+
+    /// The codec movies are written with: the one `videoSettings` asks for when the writer offers it, the
+    /// writer's first otherwise; `nil` without a video output.
+    var movieCodec: AVVideoCodecType? {
+        guard let videoDataOutput else { return nil }
+        let available = videoDataOutput.availableVideoCodecTypesForAssetWriter(writingTo: .mov)
+        let asked = videoSettings.codec.avCodecType
+        return available.contains(asked) ? asked : available.first
     }
 }
 
@@ -115,7 +139,10 @@ extension PhotoCaptureDelegate {
                 $0.maxFrameRate >= minimumVideoFrameRate
             }
             let fitsHeight = Int(dimensions.height) <= settings.targetHeight
-            let hasShape = settings.aspectRatio.matches(width: Int(dimensions.width), height: Int(dimensions.height))
+            let hasShape = settings.sourceAspectRatio.matches(
+                width: Int(dimensions.width),
+                height: Int(dimensions.height)
+            )
             return hasShape && fitsHeight && reachesFrameRate
         }
         return candidates.max {
@@ -152,18 +179,18 @@ extension PhotoCaptureDelegate {
     func activeCapture() -> PhotoCaptureClient.ActiveCapture? {
         guard let device = currentDevice else { return nil }
         let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
-        let movieConnection = movieOutput?.connection(with: .video)
+        let frameConnection = isVideoMode ? videoDataOutput?.connection(with: .video) : nil
         return PhotoCaptureClient.ActiveCapture(
             width: Int(dimensions.width),
             height: Int(dimensions.height),
             framesPerSecond: Self.framesPerSecond(of: device),
             isHDREnabled: device.isVideoHDREnabled,
             isVideoMode: isVideoMode,
-            stabilization: movieConnection.map {
+            stabilization: frameConnection.map {
                 PhotoCaptureClient.VideoStabilization(avMode: $0.preferredVideoStabilizationMode)
             },
-            codec: movieConnection.flatMap(movieCodec(on:)),
-            recordsAudio: audioInput != nil
+            codec: isVideoMode ? movieCodec.flatMap(PhotoCaptureClient.VideoCodec.init(avCodecType:)) : nil,
+            recordsAudio: audioDataOutput != nil
         )
     }
 
@@ -172,11 +199,5 @@ extension PhotoCaptureDelegate {
         let frameSeconds = device.activeVideoMinFrameDuration.seconds
         guard frameSeconds > 0 else { return 0 }
         return Int((1 / frameSeconds).rounded())
-    }
-
-    /// The codec the movie output writes through `connection`; `nil` for one this client does not name.
-    private func movieCodec(on connection: AVCaptureConnection) -> PhotoCaptureClient.VideoCodec? {
-        let codecName = movieOutput?.outputSettings(for: connection)[AVVideoCodecKey] as? String
-        return codecName.flatMap { PhotoCaptureClient.VideoCodec(avCodecType: AVVideoCodecType(rawValue: $0)) }
     }
 }

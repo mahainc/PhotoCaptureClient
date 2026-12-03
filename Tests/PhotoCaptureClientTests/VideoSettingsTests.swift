@@ -21,13 +21,13 @@
         @Test("A shape matches only frames of exactly that ratio")
         func aspectRatioMatchesExactShapes() {
             #expect(
-                PhotoCaptureClient.VideoAspectRatio.widescreen.matches(width: 1920, height: 1080)
+                PhotoCaptureClient.AspectRatio.widescreen.matches(width: 1920, height: 1080)
             )
             #expect(
-                !PhotoCaptureClient.VideoAspectRatio.widescreen.matches(width: 1440, height: 1080)
+                !PhotoCaptureClient.AspectRatio.widescreen.matches(width: 1440, height: 1080)
             )
-            #expect(PhotoCaptureClient.VideoAspectRatio.standard.matches(width: 4032, height: 3024))
-            #expect(!PhotoCaptureClient.VideoAspectRatio.standard.matches(width: 3840, height: 2160))
+            #expect(PhotoCaptureClient.AspectRatio.standard.matches(width: 4032, height: 3024))
+            #expect(!PhotoCaptureClient.AspectRatio.standard.matches(width: 3840, height: 2160))
         }
 
         @Test("Stabilization falls back to the next weaker mode, ending at Off")

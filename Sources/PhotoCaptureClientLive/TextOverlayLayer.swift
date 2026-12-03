@@ -11,7 +11,7 @@
         /// Drawable pixels one texel covers on screen, visual zoom included.
         let pixelsPerTexel: Float
         let contentScale: Float
-        let uniforms: AspectFillUniforms
+        let uniforms: FramingUniforms
     }
 
     /// Draws `TextOverlay`s inside the camera pass, so text moves in step with the frame under it
@@ -187,7 +187,7 @@
             var uniforms = geometry.uniforms
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<AspectFillUniforms>.size, index: 1)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<FramingUniforms>.size, index: 1)
             encoder.setFragmentTexture(backdrop, index: 1)
             for (index, cover) in covers.enumerated() {
                 encoder.setFragmentTexture(cover.item.sprite.texture, index: 0)

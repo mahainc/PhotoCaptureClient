@@ -1,16 +1,19 @@
 #if os(iOS)
+    import Foundation
     import PhotoCaptureClient
     import simd
 
-    // MARK: - Aspect-Fill Uniforms (matches Metal struct layout)
+    // MARK: - Framing Uniforms (matches Metal struct layout)
 
-    /// Must match `AspectFillUniforms` in Shaders.metal exactly.
-    struct AspectFillUniforms {
+    /// Must match `FramingUniforms` in Shaders.metal exactly.
+    struct FramingUniforms {
         var uvScale: SIMD2<Float>
         var uvOffset: SIMD2<Float>
         var zoomFactor: Float
         var _pad: Float
         var zoomAnchor: SIMD2<Float>
+        /// The frame's width and height as fractions of the view's; the picture outside it is dimmed.
+        var frameSize: SIMD2<Float>
     }
 
     // MARK: - Box Vertex (matches Metal struct layout)
@@ -105,9 +108,23 @@
         var gains: SIMD4<Float>
         var adjustments: PreviewAdjustments
 
+        /// Leaves every pixel as it is.
+        static let neutral = PreviewFilter(gains: .one, adjustments: .neutral)
+
         /// Whether the filter changes any pixel; a neutral filter is skipped entirely.
         var isActive: Bool {
             gains != .one || adjustments != .neutral
+        }
+
+        /// How often the grain seed repeats, in seconds — long enough that no repeat is visible, short
+        /// enough that the seed keeps full `Float` precision.
+        private static let grainSeedPeriod = 1000.0
+
+        /// The shader uniforms with a grain seed taken from `time`, so the grain moves frame to frame like film.
+        func uniforms(grainSeedAt time: CFTimeInterval) -> PreviewFilterUniforms {
+            var uniforms = self.uniforms
+            uniforms.grainSeed = Float(time.truncatingRemainder(dividingBy: Self.grainSeedPeriod))
+            return uniforms
         }
 
         /// The shader uniforms for this filter.

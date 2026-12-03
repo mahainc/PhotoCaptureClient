@@ -107,18 +107,21 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
         }
     }
     var currentInput: AVCaptureDeviceInput?
-    /// Records movies while video mode is on; `nil` in photo mode.
-    var movieOutput: AVCaptureMovieFileOutput?
     /// Gives movies their sound; `nil` in photo mode or without a usable microphone.
     var audioInput: AVCaptureDeviceInput?
-    /// Whether the session carries the movie output. Outlives `teardown`, so a restart keeps the mode.
+    /// Delivers the microphone's sound while `audioInput` is attached.
+    var audioDataOutput: AVCaptureAudioDataOutput?
+    let audioDataQueue = DispatchQueue(label: "PhotoCaptureDelegate.audioDataQueue")
+    /// The movie being recorded; `nil` when none is. Read on the capture queues.
+    let movieRecording = OSAllocatedUnfairLock<MovieRecording?>(initialState: nil)
+    /// The look kernel each recording's frame renderer runs; `nil` without Metal.
+    let movieLookKernel = LookKernel()
+    /// Whether the session is set up for movies. Outlives `teardown`, so a restart keeps the mode.
     var isVideoMode = false
     /// How video mode records; kept across mode switches, camera switches and restarts.
     var videoSettings = PhotoCaptureClient.VideoSettings()
     /// The frame rate last asked for; video formats are chosen to reach it. `nil` until one is asked.
     var requestedFrameRate: Int?
-    /// Resumed with the movie's file once the recording `recordMovie` started has finished.
-    var movieContinuation: CheckedContinuation<URL, any Swift.Error>?
     /// Which back camera `configureSession` / `switchCamera` pick.
     var lens: PhotoCaptureClient.Lens = .automatic
     /// Streams the current device's live readings; follows `currentDevice` as it changes.
@@ -172,16 +175,11 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
             self.videoDataOutput = videoOutput
         }
 
-        // Video: the movie output and microphone, without depth. Photo: the depth output + a depth-capable
+        // Video: the movie format and microphone, without depth. Photo: the depth output + a depth-capable
         // format when available, otherwise just a capped frame rate. Either must run before
         // commitConfiguration so its connections are wired.
         if isVideoMode {
-            do {
-                try configureMovieCapture(on: session)
-            } catch {
-                session.commitConfiguration()
-                throw error
-            }
+            configureMovieCapture(on: session)
         } else {
             configureDepth(session: session, device: device)
         }
@@ -221,7 +219,7 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
     }
 
     /// The quarter turn that brings the sideways sensor upright in portrait, in degrees.
-    private static let portraitRotationAngle: CGFloat = 90
+    static let portraitRotationAngle: CGFloat = 90
 
     /// Turn `connection` by `rotationAngle` and mirror it or not, skipping what it does not support.
     func orient(

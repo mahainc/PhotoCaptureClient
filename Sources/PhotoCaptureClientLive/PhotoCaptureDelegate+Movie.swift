@@ -5,114 +5,126 @@ import PhotoCaptureClient
 // MARK: - Video Mode
 
 extension PhotoCaptureDelegate {
-    /// Switch to video: the movie output on the format `videoSettings` asks for. Depth goes, since no
-    /// format carries it beside a movie recording.
-    func enterVideoMode() throws {
+    /// Switch to video: movies are cut from the format `videoSettings` asks for, with sound. Depth goes, since
+    /// no format carries it beside a movie recording.
+    func enterVideoMode() {
         isVideoMode = true
         guard let session = captureSession else { return }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        try configureMovieCapture(on: session)
+        configureMovieCapture(on: session)
     }
 
-    /// Switch back to photos: the movie output and microphone come off; the `.photo` preset and depth
-    /// come back.
+    /// Switch back to photos: the microphone comes off, the frames are no longer steadied, and the `.photo`
+    /// preset and depth come back.
     func leaveVideoMode() {
         isVideoMode = false
         guard let session = captureSession, let device = currentDevice else { return }
         session.beginConfiguration()
-        detachMovieOutputs(from: session)
+        detachMicrophone(from: session)
         session.sessionPreset = .photo
         configureDepth(session: session, device: device)
         session.commitConfiguration()
+        videoDataOutput?.connection(with: .video)?.preferredVideoStabilizationMode = .off
     }
 
-    /// Set `session` up for movies inside its open configuration: depth off, the movie output on, then
-    /// `videoSettings` (format, microphone, codec, stabilization). The `.high` preset stays when no
-    /// format has the asked shape.
-    func configureMovieCapture(on session: AVCaptureSession) throws {
-        guard movieOutput == nil else { return }
+    /// Set `session` up for movies inside its open configuration: depth off, then `videoSettings` (format,
+    /// microphone, stabilization). The `.high` preset stays when no format has the asked shape.
+    func configureMovieCapture(on session: AVCaptureSession) {
         detachDepthOutput(from: session)
         if session.canSetSessionPreset(.high) {
             session.sessionPreset = .high
         }
-        let output = AVCaptureMovieFileOutput()
-        guard session.canAddOutput(output) else {
-            throw PhotoCaptureClient.Error.cannotAddOutput
-        }
-        session.addOutput(output)
-        movieOutput = output
         applyVideoSettings(on: session)
-    }
-
-    private func detachMovieOutputs(from session: AVCaptureSession) {
-        if let movieOutput {
-            session.removeOutput(movieOutput)
-        }
-        movieOutput = nil
-        detachMicrophone(from: session)
     }
 }
 
 // MARK: - Recording
 
+/// A movie being recorded: the writer the capture queues feed, and the caller waiting for its file.
+struct MovieRecording: Sendable {
+    let writer: MovieWriter
+    let continuation: CheckedContinuation<URL, any Swift.Error>
+}
+
 extension PhotoCaptureDelegate {
-    /// Record a movie to `url` until `stopRecording`, then return `url`.
+    /// Record a movie to `url` until `stopRecording`, then return `url`. Each frame is drawn through `look`
+    /// and cut to `videoSettings.aspectRatio`; the movie plays turned by `rotationAngle` from the sensor.
     func recordMovie(
         to url: URL,
-        rotationAngle: CGFloat
+        rotationAngle: CGFloat,
+        look: @escaping @Sendable () -> PreviewFilter
     ) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            movieContinuation = continuation
             do {
-                try startRecording(to: url, rotationAngle: rotationAngle)
+                let writer = try makeMovieWriter(to: url, rotationAngle: rotationAngle, look: look)
+                try begin(MovieRecording(writer: writer, continuation: continuation))
             } catch {
-                movieContinuation = nil
                 continuation.resume(throwing: error)
             }
         }
     }
 
-    /// Start writing a movie to `url`, turned by `rotationAngle` and mirrored on the front camera like the
-    /// preview. The file arrives through `movieContinuation`.
-    private func startRecording(
+    /// Stop taking frames; the movie arrives through `recordMovie` once its file is closed. No-op when
+    /// nothing is recording.
+    func stopRecording() {
+        let recording = movieRecording.withLock { current in
+            defer { current = nil }
+            return current
+        }
+        guard let recording else { return }
+        recording.writer.finish { result in recording.continuation.resume(with: result) }
+    }
+
+    /// Make `recording` the one the capture queues feed; throws when another is already recording.
+    private func begin(_ recording: MovieRecording) throws {
+        let isFirst = movieRecording.withLock { current in
+            guard current == nil else { return false }
+            current = recording
+            return true
+        }
+        guard isFirst else {
+            throw PhotoCaptureClient.Error.captureFailed("A movie is already recording.")
+        }
+    }
+
+    private func makeMovieWriter(
         to url: URL,
-        rotationAngle: CGFloat
-    ) throws {
-        guard let movieOutput else {
+        rotationAngle: CGFloat,
+        look: @escaping @Sendable () -> PreviewFilter
+    ) throws -> MovieWriter {
+        guard isVideoMode else {
             throw PhotoCaptureClient.Error.captureFailed("Video mode is off.")
         }
-        if let connection = movieOutput.connection(with: .video) {
-            let isFrontCamera = currentDevice?.position == .front
-            orient(connection, rotationAngle: rotationAngle, mirrored: isFrontCamera)
+        guard let videoDataOutput else {
+            throw PhotoCaptureClient.Error.captureFailed("The camera is not delivering frames.")
         }
-        movieOutput.startRecording(to: url, recordingDelegate: self)
-    }
-
-    func stopRecording() {
-        movieOutput?.stopRecording()
-    }
-}
-
-extension PhotoCaptureDelegate: AVCaptureFileOutputRecordingDelegate {
-    func fileOutput(
-        _ output: AVCaptureFileOutput,
-        didFinishRecordingTo outputFileURL: URL,
-        from connections: [AVCaptureConnection],
-        error: (any Swift.Error)?
-    ) {
-        let continuation = movieContinuation
-        movieContinuation = nil
-        if let error, !Self.keptRecording(despite: error) {
-            continuation?.resume(throwing: PhotoCaptureClient.Error.captureFailed(error.localizedDescription))
-        } else {
-            continuation?.resume(returning: outputFileURL)
+        guard let codec = movieCodec else {
+            throw PhotoCaptureClient.Error.captureFailed("No video codec can write this movie.")
         }
+        // Each recording draws on its own renderer: a stopped one may still be drawing its last queued frames.
+        guard let frameRenderer = movieLookKernel.flatMap(MovieFrameRenderer.init(kernel:)) else {
+            throw PhotoCaptureClient.Error.captureFailed("This device cannot draw movie frames.")
+        }
+        let recipe = MovieWriter.Recipe(
+            url: url,
+            aspectRatio: videoSettings.aspectRatio,
+            videoSettings: videoDataOutput.recommendedVideoSettings(
+                forVideoCodecType: codec,
+                assetWriterOutputFileType: .mov
+            )
+                ?? [AVVideoCodecKey: codec],
+            audioSettings: audioDataOutput?.recommendedAudioSettingsForAssetWriter(writingTo: .mov) as? [String: Any],
+            transform: Self.movieTransform(rotationAngle: rotationAngle),
+            look: look
+        )
+        return try MovieWriter(recipe: recipe, frameRenderer: frameRenderer)
     }
 
-    /// Whether a recording that ended with `error` (a full disk, an interruption) still left a playable
-    /// movie behind, which AVFoundation reports in the error itself.
-    private static func keptRecording(despite error: any Swift.Error) -> Bool {
-        (error as NSError).userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true
+    /// The turn that makes a movie play `rotationAngle` degrees clockwise from the sensor, given that its
+    /// frames already carry the portrait quarter turn.
+    static func movieTransform(rotationAngle: CGFloat) -> CGAffineTransform {
+        let turn = Measurement(value: Double(rotationAngle - portraitRotationAngle), unit: UnitAngle.degrees)
+        return CGAffineTransform(rotationAngle: turn.converted(to: .radians).value)
     }
 }

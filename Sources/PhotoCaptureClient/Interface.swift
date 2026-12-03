@@ -31,14 +31,19 @@ public struct PhotoCaptureClient: Sendable {
 
     public var capturePhoto: @Sendable (_ settings: PhotoSettings) async throws -> Photo
 
+    /// The shape photos come out in, kept until changed. Every photo but RAW is cropped to it, and in photo
+    /// mode the preview shows that frame; in video mode it shows `VideoSettings.aspectRatio` instead.
+    public var setPhotoAspectRatio: @Sendable (_ ratio: AspectRatio) async -> Void = { _ in }
+
     // MARK: - Movie Recording
 
-    /// Ready the session to record movies (`true`: 16:9, movie output, microphone, no depth) or to take
-    /// full-size photos (`false`, the default). Kept across camera switches and session restarts.
+    /// Ready the session to record movies (`true`: the video settings' format, microphone, no depth) or to
+    /// take full-size photos (`false`, the default). Kept across camera switches and session restarts.
     public var setVideoMode: @Sendable (_ isOn: Bool) async throws -> Void
 
     /// Record a movie turned by `rotationAngle` until `stopRecording`, then return its file, which the
-    /// caller now owns. Throws when video mode is off or the recording fails.
+    /// caller now owns. Every frame carries the preview's look and is cut to `VideoSettings.aspectRatio`, as
+    /// the preview shows it. Throws when video mode is off or the recording fails.
     public var recordMovie: @Sendable (_ rotationAngle: CGFloat) async throws -> URL
 
     /// End the movie `recordMovie` is recording; no-op when none is.
@@ -187,6 +192,10 @@ public struct PhotoCaptureClient: Sendable {
 
     /// Show a photo in place of the camera, text overlays drawn over it; `nil` returns to the camera.
     public var showStill: @Sendable (_ still: Still?) -> Void = { _ in }
+
+    /// Fit the frame photos and movies are cut to inside the preview, or let it cover the preview; the change
+    /// eases in. Kept until changed; the default is `.fit`.
+    public var setPreviewScaling: @Sendable (_ scaling: PreviewScaling) -> Void = { _ in }
 
     /// Show or hide detection labels (class name + confidence) drawn on the preview.
     /// Labels are derived from each `OverlayRect`'s `label` / `confidence`; boxes are unaffected.

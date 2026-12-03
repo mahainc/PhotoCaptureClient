@@ -2,16 +2,12 @@
     import Metal
     import CoreGraphics
     import Foundation
-    import ImageIO
     import MetalKit
-    import PhotoCaptureClient
 
     /// Bakes the preview's look — the same `applyPreviewFilter` kernel the viewfinder runs — into a taken
-    /// photo, off the main thread, and re-encodes it in its own format with its metadata.
+    /// photo's pixels, off the main thread.
     final class PhotoLookRenderer: Sendable {
-        private let device: MTLDevice
-        private let commandQueue: MTLCommandQueue
-        private let pipeline: MTLComputePipelineState
+        private let kernel: LookKernel
 
         /// The filtered photo's pixel layout: 8-bit RGBA, which `image(from:colorSpace:)` reads back as is.
         private enum Pixel {
@@ -20,55 +16,16 @@
             static let bitsPerComponent = 8
         }
 
-        /// `nil` when the device has no Metal or the filter kernel cannot be built.
-        init?() {
-            guard let device = MTLCreateSystemDefaultDevice(),
-                let commandQueue = device.makeCommandQueue(),
-                let library = try? device.makeDefaultLibrary(bundle: Bundle.module),
-                let function = library.makeFunction(name: "applyPreviewFilter"),
-                let pipeline = try? device.makeComputePipelineState(function: function)
-            else {
-                return nil
-            }
-            self.device = device
-            self.commandQueue = commandQueue
-            self.pipeline = pipeline
+        init(kernel: LookKernel) {
+            self.kernel = kernel
         }
 
-        /// `photo` with `filter` applied, or `photo` itself when the filter is neutral, the photo is RAW,
-        /// or it cannot be decoded, filtered or encoded again.
-        func applying(
-            _ filter: PreviewFilter,
-            to photo: PhotoCaptureClient.Photo
-        ) -> PhotoCaptureClient.Photo {
-            guard filter.isActive, !photo.isRawPhoto,
-                let photoData = photo.fileDataRepresentation,
-                let source = CGImageSourceCreateWithData(photoData as CFData, nil),
-                let type = CGImageSourceGetType(source),
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                let filteredImage = filtered(image, through: filter),
-                let encoded = Self.encode(
-                    filteredImage,
-                    as: type,
-                    properties: CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-                )
-            else {
-                return photo
-            }
-            return PhotoCaptureClient.Photo(
-                fileDataRepresentation: encoded,
-                photoDimensions: photo.photoDimensions,
-                timestamp: photo.timestamp,
-                isRawPhoto: false
-            )
-        }
-
-        /// `image` run through `filter` on the GPU.
-        private func filtered(
+        /// `image` run through `filter` on the GPU; `nil` when a texture or command buffer cannot be made.
+        func filtered(
             _ image: CGImage,
             through filter: PreviewFilter
         ) -> CGImage? {
-            let loader = MTKTextureLoader(device: device)
+            let loader = MTKTextureLoader(device: kernel.device)
             let options: [MTKTextureLoader.Option: Any] = [
                 // Keep the encoded values as they are, exactly as the viewfinder's camera texture does.
                 .SRGB: false,
@@ -83,13 +40,13 @@
             descriptor.usage = [.shaderWrite]
             descriptor.storageMode = .shared
             guard let source = try? loader.newTexture(cgImage: image, options: options),
-                let destination = device.makeTexture(descriptor: descriptor),
-                let commandBuffer = commandQueue.makeCommandBuffer(),
+                let destination = kernel.device.makeTexture(descriptor: descriptor),
+                let commandBuffer = kernel.commandQueue.makeCommandBuffer(),
                 let encoder = commandBuffer.makeComputeCommandEncoder()
             else {
                 return nil
             }
-            encoder.setComputePipelineState(pipeline)
+            encoder.setComputePipelineState(kernel.pipeline)
             encoder.encodePreviewFilter(filter.uniforms, from: source, to: destination)
             encoder.endEncoding()
             commandBuffer.commit()
@@ -128,18 +85,6 @@
                 shouldInterpolate: false,
                 intent: .defaultIntent
             )
-        }
-
-        /// `image` encoded as `type` (HEIC, JPEG…) carrying `properties`, the original's metadata.
-        private static func encode(
-            _ image: CGImage,
-            as type: CFString,
-            properties: CFDictionary?
-        ) -> Data? {
-            let output = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(output, type, 1, nil) else { return nil }
-            CGImageDestinationAddImage(destination, image, properties)
-            return CGImageDestinationFinalize(destination) ? output as Data : nil
         }
     }
 

@@ -1,37 +1,41 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// MARK: - Aspect-Fill Uniform
+// MARK: - Framing Uniform
 
-/// Passed from CPU to adjust texture coordinates for aspect-fill cropping and zoom.
-struct AspectFillUniforms {
+/// Passed from CPU to map screen to texture coordinates for the framing (fit, fill or between) and zoom.
+struct FramingUniforms {
     float2 uvScale;      // Scale factor to crop the texture (> 1.0 means crop)
     float2 uvOffset;     // Offset to center the cropped region
     float  zoomFactor;   // Visual zoom level (1.0 = no zoom, >1.0 = zoomed in)
     float  _pad;         // Padding for 16-byte alignment
     float2 zoomAnchor;   // Screen-space anchor point for zoom (0-1, top-left origin)
+    float2 frameSize;    // The frame's size as a fraction of the view; the picture outside is dimmed
 };
 
-// MARK: - Camera Frame Rendering (fullscreen textured quad with aspect-fill)
+// MARK: - Camera Frame Rendering (fullscreen textured quad with the framing)
 
 struct CameraVertexOut {
     float4 position [[position]];
     float2 texCoord;
+    // The screen position relative to the frame: -1...1 on each axis inside it.
+    float2 framePosition;
 };
 
 // Fullscreen triangle that covers the viewport (no vertex buffer needed).
 // Vertex IDs 0,1,2 produce a triangle larger than the screen; the rasterizer clips it.
 vertex CameraVertexOut cameraVertex(uint vertexID [[vertex_id]],
-                                     constant AspectFillUniforms& uniforms [[buffer(0)]]) {
+                                     constant FramingUniforms& uniforms [[buffer(0)]]) {
     CameraVertexOut out;
     // Triangle covering [-1,-1] to [3,3] in clip space
     float2 pos = float2((vertexID << 1) & 2, vertexID & 2);
     out.position = float4(pos * 2.0 - 1.0, 0.0, 1.0);
     // Flip Y for top-left origin
     float2 uv = float2(pos.x, 1.0 - pos.y);
+    out.framePosition = (uv - 0.5) / (uniforms.frameSize * 0.5);
     // Apply zoom anchored at zoomAnchor in screen space
     uv = (uv - uniforms.zoomAnchor) / uniforms.zoomFactor + uniforms.zoomAnchor;
-    // Then apply aspect-fill scale and offset
+    // Then apply the framing scale and offset
     out.texCoord = uv * uniforms.uvScale + uniforms.uvOffset;
     return out;
 }
@@ -41,6 +45,13 @@ static bool isOutsideTexture(float2 texCoord) {
     return any(texCoord < 0.0) || any(texCoord > 1.0);
 }
 
+/// How bright the live picture stays outside the frame photos are cropped to.
+constant float outsideFrameBrightness = 0.25;
+
+static bool isOutsideFrame(float2 framePosition) {
+    return any(abs(framePosition) > 1.0);
+}
+
 fragment float4 cameraFragment(CameraVertexOut in [[stage_in]],
                                 texture2d<float> cameraTexture [[texture(0)]]) {
     constexpr sampler texSampler(mag_filter::linear, min_filter::linear,
@@ -48,7 +59,11 @@ fragment float4 cameraFragment(CameraVertexOut in [[stage_in]],
     if (isOutsideTexture(in.texCoord)) {
         return float4(0.0, 0.0, 0.0, 1.0);
     }
-    return cameraTexture.sample(texSampler, in.texCoord);
+    float4 color = cameraTexture.sample(texSampler, in.texCoord);
+    if (isOutsideFrame(in.framePosition)) {
+        color.rgb *= outsideFrameBrightness;
+    }
+    return color;
 }
 
 /// A released still drawn over the returning camera, premultiplied by `opacity` as it fades out.
@@ -232,7 +247,7 @@ struct TextVertexOut {
 // The inverse of cameraVertex's mapping, so text lands exactly on the pixels it was read from.
 vertex TextVertexOut textVertex(uint vertexID [[vertex_id]],
                                 const device TextVertex* vertices [[buffer(0)]],
-                                constant AspectFillUniforms& uniforms [[buffer(1)]]) {
+                                constant FramingUniforms& uniforms [[buffer(1)]]) {
     TextVertex v = vertices[vertexID];
     float2 screen = (v.position - uniforms.uvOffset) / uniforms.uvScale;
     screen = (screen - uniforms.zoomAnchor) * uniforms.zoomFactor + uniforms.zoomAnchor;
