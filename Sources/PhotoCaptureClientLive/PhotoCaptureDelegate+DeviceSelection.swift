@@ -187,11 +187,7 @@ extension PhotoCaptureDelegate {
         device: AVCaptureDevice,
         restoring previousFormat: AVCaptureDevice.Format?
     ) {
-        if let existing = depthDataOutput {
-            session.removeOutput(existing)
-            depthDataOutput = nil
-        }
-        hasDepth = false
+        detachDepthOutput(from: session)
         if (try? device.lockForConfiguration()) != nil {
             if let previousFormat {
                 device.activeFormat = previousFormat
@@ -313,7 +309,7 @@ extension PhotoCaptureDelegate {
 
     /// Remove the depth output without the format/frame-rate restore `disableDepth` performs: the
     /// reduced mode sets both itself and must not be bounced back to 30fps here.
-    private func detachDepthOutput(from session: AVCaptureSession) {
+    func detachDepthOutput(from session: AVCaptureSession) {
         if let existing = depthDataOutput {
             session.removeOutput(existing)
             depthDataOutput = nil
@@ -361,7 +357,10 @@ extension PhotoCaptureDelegate {
         // Stale depth from the previous device must not be sampled against the new device's frames.
         latestDepthMap = nil
         // Re-establish (or tear down) depth for the new device while still inside the configuration.
-        configureDepth(session: session, device: newDevice)
+        // Video mode runs without depth on the `.high` preset's own format.
+        if !isVideoMode {
+            configureDepth(session: session, device: newDevice)
+        }
 
         session.commitConfiguration()
 
@@ -560,6 +559,8 @@ extension PhotoCaptureDelegate {
         onFrame = nil
         captureSession = nil
         photoOutput = nil
+        movieOutput = nil
+        audioInput = nil
         currentDevice = nil
         currentInput = nil
     }

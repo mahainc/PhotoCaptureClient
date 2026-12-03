@@ -27,6 +27,8 @@ private enum MockConstants {
     static let shortDelayNanoseconds: UInt64 = 5_000_000  // 5ms
     static let mediumDelayNanoseconds: UInt64 = 100_000_000  // 100ms
     static let captureDelayNanoseconds: UInt64 = 300_000_000  // 300ms
+    /// The file the mocks hand back as a recorded movie; nothing is written there.
+    static let movieURL = FileManager.default.temporaryDirectory.appendingPathComponent("mock-movie.mov")
 }
 
 // MARK: - Mock Helpers
@@ -45,6 +47,9 @@ extension PhotoCaptureClient {
         startSession: {},
         stopSession: {},
         capturePhoto: { _ in Photo() },
+        setVideoMode: { _ in },
+        recordMovie: { _ in MockConstants.movieURL },
+        stopRecording: {},
         switchCamera: { _ in },
         setLens: { _ in },
         setFlashMode: { _ in },
@@ -101,6 +106,12 @@ extension PhotoCaptureClient {
                 isRawPhoto: false
             )
         },
+        setVideoMode: { _ in },
+        recordMovie: { _ in
+            try await Task.sleep(nanoseconds: MockConstants.captureDelayNanoseconds)
+            return MockConstants.movieURL
+        },
+        stopRecording: {},
         switchCamera: { _ in
             try await Task.sleep(nanoseconds: MockConstants.mediumDelayNanoseconds)
         },
@@ -160,6 +171,9 @@ extension PhotoCaptureClient {
         capturePhoto: { _ in
             throw PhotoCaptureClient.Error.captureFailed("Mock capture failure")
         },
+        setVideoMode: { _ in throw PhotoCaptureClient.Error.cannotAddOutput },
+        recordMovie: { _ in throw PhotoCaptureClient.Error.captureFailed("Mock recording failure") },
+        stopRecording: {},
         switchCamera: { position in
             throw PhotoCaptureClient.Error.captureDeviceNotFound(position)
         },

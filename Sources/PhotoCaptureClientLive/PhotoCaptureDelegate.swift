@@ -107,6 +107,14 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
         }
     }
     var currentInput: AVCaptureDeviceInput?
+    /// Records movies while video mode is on; `nil` in photo mode.
+    var movieOutput: AVCaptureMovieFileOutput?
+    /// Gives movies their sound; `nil` in photo mode or without a usable microphone.
+    var audioInput: AVCaptureDeviceInput?
+    /// Whether the session carries the movie output. Outlives `teardown`, so a restart keeps the mode.
+    var isVideoMode = false
+    /// Resumed with the movie's file once the recording `recordMovie` started has finished.
+    var movieContinuation: CheckedContinuation<URL, any Swift.Error>?
     /// Which back camera `configureSession` / `switchCamera` pick.
     var lens: PhotoCaptureClient.Lens = .automatic
     /// Streams the current device's live readings; follows `currentDevice` as it changes.
@@ -160,9 +168,19 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
             self.videoDataOutput = videoOutput
         }
 
-        // Add the depth output + select a depth-capable format when available; otherwise just cap the
-        // frame rate. Must run before commitConfiguration so the depth connection is wired.
-        configureDepth(session: session, device: device)
+        // Video: the movie output and microphone, without depth. Photo: the depth output + a depth-capable
+        // format when available, otherwise just a capped frame rate. Either must run before
+        // commitConfiguration so its connections are wired.
+        if isVideoMode {
+            do {
+                try configureMovieCapture(on: session)
+            } catch {
+                session.commitConfiguration()
+                throw error
+            }
+        } else {
+            configureDepth(session: session, device: device)
+        }
         onLog?("Depth delivery available: \(hasDepth)")
 
         session.commitConfiguration()
@@ -178,10 +196,8 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
         applyConnectionOrientation(position: position)
     }
 
-    /// Force every active output connection into portrait + mirror the front camera
-    /// so the preview, video frames, and captured photo all share orientation.
-    /// Called after `configureSession` and after every `switchCamera` so the input
-    /// swap doesn't reset rotation back to the sensor default.
+    /// Force the video-data and photo connections into portrait + mirror the front camera.
+    /// Called whenever the session is rebuilt so an input swap doesn't reset rotation.
     func applyConnectionOrientation(position: PhotoCaptureClient.CameraPosition) {
         let mirror = position == .front
         // Depth is oriented in SOFTWARE (applyingExifOrientation), not via the connection: depth
@@ -196,13 +212,25 @@ final class PhotoCaptureDelegate: NSObject, @unchecked Sendable {
             photoOutput?.connection(with: .video),
         ]
         for case let connection? in connections {
-            if connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
-            }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = mirror
-            }
+            orient(connection, rotationAngle: Self.portraitRotationAngle, mirrored: mirror)
+        }
+    }
+
+    /// The quarter turn that brings the sideways sensor upright in portrait, in degrees.
+    private static let portraitRotationAngle: CGFloat = 90
+
+    /// Turn `connection` by `rotationAngle` and mirror it or not, skipping what it does not support.
+    func orient(
+        _ connection: AVCaptureConnection,
+        rotationAngle: CGFloat,
+        mirrored: Bool
+    ) {
+        if connection.isVideoRotationAngleSupported(rotationAngle) {
+            connection.videoRotationAngle = rotationAngle
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = mirrored
         }
     }
 

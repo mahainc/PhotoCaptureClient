@@ -15,6 +15,15 @@ extension PhotoCaptureClient: DependencyKey {
             capturePhoto: { settings in
                 try await actor.capturePhoto(settings: settings)
             },
+            setVideoMode: { isOn in
+                try await actor.setVideoMode(isOn)
+            },
+            recordMovie: { rotationAngle in
+                try await actor.recordMovie(rotationAngle: rotationAngle)
+            },
+            stopRecording: {
+                await actor.stopRecording()
+            },
             switchCamera: { position in
                 try await actor.switchCamera(to: position)
             },

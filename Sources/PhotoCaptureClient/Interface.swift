@@ -31,6 +31,19 @@ public struct PhotoCaptureClient: Sendable {
 
     public var capturePhoto: @Sendable (_ settings: PhotoSettings) async throws -> Photo
 
+    // MARK: - Movie Recording
+
+    /// Ready the session to record movies (`true`: 16:9, movie output, microphone, no depth) or to take
+    /// full-size photos (`false`, the default). Kept across camera switches and session restarts.
+    public var setVideoMode: @Sendable (_ isOn: Bool) async throws -> Void
+
+    /// Record a movie turned by `rotationAngle` until `stopRecording`, then return its file, which the
+    /// caller now owns. Throws when video mode is off or the recording fails.
+    public var recordMovie: @Sendable (_ rotationAngle: CGFloat) async throws -> URL
+
+    /// End the movie `recordMovie` is recording; no-op when none is.
+    public var stopRecording: @Sendable () async -> Void = {}
+
     // MARK: - Camera Control
 
     public var switchCamera: @Sendable (_ position: CameraPosition) async throws -> Void

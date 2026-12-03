@@ -6,12 +6,12 @@
 - Repo root: `/Users/thanhhaikhong/Documents/PhotoCaptureClient` (branch `dev`)
 - Standard startup path: `./init.sh`
 - Standard verification path: `xcodebuild test -scheme PhotoCaptureClient-Package -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:PhotoCaptureClientTests`, plus a device build of the consuming app (CAPTUREs) for `PhotoCaptureClientLive` and `Shaders.metal`, which the unit tests do not compile
-- Last verified commit: 77f31ac
-- Last verification result: PASS — 14/14 unit tests on the iOS simulator; CAPTUREs device build green; clean-code gate CC=PASS
+- Last verified commit: the commit that adds the session-006 entry
+- Last verification result: PASS — PhotoCaptureClientTests 14/14 and MultiCamClientTests 22/22 on the iOS simulator; CAPTUREs device build green; clean-code gate CC=PASS with accepted debt
 - Features passing: 13 / 14 — every feature except detection-005 (not_started)
 - Highest-priority unfinished feature: detection-005
 - Blockers: none
-- Next best step: whatever the consuming app needs next (video capture, picked-photo import); otherwise detection-005
+- Next best step: confirm movie recording on a device; then whatever the consuming app needs next (picked-photo import); otherwise detection-005
 - What must not change while doing it: the two-beat camera flow (preview full-rate, detection throttled ~3 fps); `PreviewFilterUniforms` identical in `PreviewUniforms.swift` and `Shaders.metal`; public API only grows
 
 ## Known Issues
@@ -78,6 +78,14 @@
      Every session reads this file at startup, so it is the one artifact whose length has
      to stay bounded. -->
 
+### 2026-12-02 · session-006 · unverified · Movie recording added; MultiCam pause/resume keeps a gap-free timeline
+**CAPTUREs' video mode needed real recording; the client can now switch the session to video and record a movie with sound.**
+- New endpoints: `setVideoMode(Bool)`, `recordMovie(rotationAngle) -> URL` (returns when the recording ends; the caller owns the file) and `stopRecording()`.
+- Video mode uses the `.high` preset (16:9), adds `AVCaptureMovieFileOutput` and the microphone, and drops depth. Photo mode restores `.photo` and depth. `isVideoMode` survives `teardown`, so `configureSession` and `switchCamera` honour it.
+- A recording that ends with `AVErrorRecordingSuccessfullyFinishedKey` set still returns its file. Connection rotation and mirroring now share one `orient(_:rotationAngle:mirrored:)`. `BackgroundActivity` keeps a recording and its save alive after the app leaves the foreground.
+- MultiCam: `RecordingTimeline` cuts every paused span out of video, audio and composed-frame timestamps. `RecordingPipeline` merges its three writer types into one `Writer`, and `stopRecording` throws `.recordingFailed` when nothing was written. `onRecordingFrame` no longer carries a time.
+Evidence: PhotoCaptureClientTests 14/14 and MultiCamClientTests 22/22 on the iOS simulator (9 new `RecordingTimeline` tests); CAPTUREs device build green; CAPTUREs 88/88 unit tests, 4 of them on the recording flow (with mocks). clean-code: the round cap was reset by the user with 9 findings accepted as debt, among them 2 pre-existing `@unchecked Sendable` in `RecordingPipeline`.
+Bound: never run on a device. Movie output beside the video data output and the microphone prompt are unproven on hardware. `xcodebuild test` needs to run outside the shell sandbox: inside it, `coremlc` cannot write into `DerivedData`.
 
 ### 2026-12-02 · session-005 · verified · Manual controls, preview looks, photo format and look-baked capture added
 **Four features added for CAPTUREs: controls-003, adjust-002, capture-001, capture-002.** The app needed every camera control as a placeable element, and needed real photo capture.
@@ -123,16 +131,3 @@ Next: give RAW+processed capture a look-baked companion if the app asks for it.
 - clean-code: check chạy; code gestures mới 0 tier-A; gate BYPASS (nợ tier-A toàn pre-existing, hoãn tới tích hợp). Bỏ-macOS là pure-deletion, không thêm finding.
 - Known risks: gestures-001 chưa validate trên device; SourceKit editor báo đỏ theo macOS (nhiễu, iOS xanh); level-2 unit test cần scheme iOS.
 - Next best step: user validate gestures-001 trên thiết bị → mark passing; rồi detection-005.
-
-### Session 001 -- 2026-10-06
-
-- Goal: initialize the harness + migrate di sản `docs/superpowers`
-- Completed: AGENTS.md CLAUDE.md feature_list.json claude-progress.md init.sh session-handoff.md sprint-contract.md clean-state-checklist.md evaluator-rubric.md quality-document.md
-- Verification run: `bash init.sh`
-- Evidence recorded: migrate 2 plan đã-xong (metal preview, YOLO) → feature preview-001/detection-001 (passing); 1 spec gesture chưa-xong → feature gestures-001 (not_started) + chuyển spec ra `docs/zoom-focus-gestures-design.md`; xóa `docs/superpowers/`.
-- Commit:
-- Files updated: tạo harness; `git mv` spec gesture; `git rm -r docs/superpowers`
-- Known risks or open questions: xem Known Issues (tag v0.4.0, Lensy override, clean-code gate, trim log)
-- Next best step: implement gestures-001 per docs/zoom-focus-gestures-design.md
-
-<!-- harness-init: template=1.5 pack=full generated=2026-10-06 -->

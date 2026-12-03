@@ -121,6 +121,38 @@ actor PhotoCaptureClientActor {
         return photo
     }
 
+    // MARK: - Movie Recording
+
+    func setVideoMode(_ isOn: Bool) throws {
+        logger("Setting video mode \(isOn ? "on" : "off")")
+        if isOn {
+            try delegate.enterVideoMode()
+        } else {
+            delegate.leaveVideoMode()
+        }
+        delegate.applyConnectionOrientation(position: currentPosition)
+    }
+
+    func recordMovie(rotationAngle: CGFloat) async throws -> URL {
+        guard delegate.isRunning else {
+            throw PhotoCaptureClient.Error.captureSessionNotRunning
+        }
+        let movieURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mov")
+        logger("Recording movie to \(movieURL.lastPathComponent)")
+        #if os(iOS)
+            let activity = await BackgroundActivity(name: "Record movie")
+            defer { Task { @MainActor in activity.end() } }
+        #endif
+        return try await delegate.recordMovie(to: movieURL, rotationAngle: rotationAngle)
+    }
+
+    func stopRecording() {
+        logger("Stopping movie recording")
+        delegate.stopRecording()
+    }
+
     // MARK: - Camera Control
 
     func switchCamera(to position: PhotoCaptureClient.CameraPosition) async throws {
